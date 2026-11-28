@@ -552,13 +552,18 @@ def deploy_episode(dep):
 
 
 def rollout(W, ep, regime, logit_fn, rng, mode="sample", rew=None, record=False, t_max=None,
-            rich=False):
+            rich=False, keep=None, rounds=R_ROUNDS):
+    """`keep`: feature columns the policy sees (None = all; the ablations of 2026-11-28).
+    `rounds`: how many times the reward is evaluated along the episode (and, in blind,
+    how many batches come back); 1 = terminal reward only."""
     fs = FeatureState(W, ep["act"], ep["vis"], regime, ep["B"], rng, t_max, rich)
     mr, rec = [], []
-    for rd, b in enumerate(round_sizes(ep["B"])):
+    for rd, b in enumerate(round_sizes(ep["B"], rounds)):
         fs.begin_round(rd)
         for _ in range(b):
             X, av = fs.features()
+            if keep is not None:
+                X = X[:, keep]
             z = logit_fn(X)
             k = int(np.argmax(z + rng.gumbel(size=z.size))) if mode == "sample" else int(np.argmax(z))
             if record:
@@ -758,8 +763,13 @@ def _torch(n_threads):
 
 
 def make_mlp(torch, d, h):
-    net = torch.nn.Sequential(torch.nn.Linear(d, h), torch.nn.Tanh(), torch.nn.Linear(h, h),
-                              torch.nn.Tanh(), torch.nn.Linear(h, 1))
+    """2x`h` tanh MLP scoring one candidate; h == 0 is a LINEAR scoring policy (logit =
+    w . features), the simplest policy class that is still permutation-equivariant."""
+    if h == 0:
+        net = torch.nn.Sequential(torch.nn.Linear(d, 1))
+    else:
+        net = torch.nn.Sequential(torch.nn.Linear(d, h), torch.nn.Tanh(), torch.nn.Linear(h, h),
+                                  torch.nn.Tanh(), torch.nn.Linear(h, 1))
     with torch.no_grad():
         net[-1].weight.mul_(0.01)
         net[-1].bias.zero_()
@@ -769,6 +779,12 @@ def make_mlp(torch, d, h):
 def export_np(net):
     """The torch MLP as a numpy function, for fast single-decision rollouts."""
     P = [p.detach().cpu().numpy().astype(np.float32) for p in net.parameters()]
+    if len(P) == 2:
+        w, b = P
+
+        def lin(X):
+            return (X @ w.T + b)[:, 0]
+        return lin
     W1, b1, W2, b2, W3, b3 = P
 
     def f(X):
@@ -792,8 +808,18 @@ def seg_logp(torch, net, X, seg, nseg, act_rows):
 
 # ========================================================================= PPO
 def train_ppo(W, dep, regime, seed, n_threads, curve_path, train_world=None, pool=None,
-              na_target=None, rich=False, rep_fn=None, extra_deploys=None):
+              na_target=None, rich=False, rep_fn=None, extra_deploys=None, keep=None,
+              rounds=R_ROUNDS, hidden=None, epochs=None, one_batch=False, t_max="cfg"):
     """Train on `train_world` (default: the deployment world W), deploy on W.
+
+    Ablation knobs (2026-11-28, PPO_XL below; defaults reproduce every earlier run):
+      keep       feature columns the policy sees (indices into feature_names)
+      rounds     reward evaluations per episode; 1 = terminal reward, advantage = the
+                 group z-score of the final reward (GRPO-style), no per-round credit
+      hidden     MLP width; 0 = linear scoring policy
+      epochs, one_batch   epochs=1 with one minibatch is vanilla policy gradient with the
+                 group baseline: the ratio is exactly 1, so the clip never binds
+      t_max      proxy targets sub-sampled per training episode; None = all (as deployed)
 
     `extra_deploys` (added 2026-11-25): {name: (dep, rep_fn)} further deployment splits of
     W on which the SELECTED policy is rolled out once at the end. With train_world set to
@@ -813,8 +839,10 @@ def train_ppo(W, dep, regime, seed, n_threads, curve_path, train_world=None, poo
     rng = np.random.default_rng(seed)
     C = CFG
     WT = train_world if train_world is not None else W
-    d = len(feature_names(regime, rich))
-    net = make_mlp(torch, d, C["ppo_hidden"])
+    d = len(feature_names(regime, rich)) if keep is None else len(keep)
+    net = make_mlp(torch, d, C["ppo_hidden"] if hidden is None else hidden)
+    tmax = C["t_max"] if t_max == "cfg" else t_max
+    n_epochs = C["ppo_epochs"] if epochs is None else epochs
     opt = torch.optim.Adam(net.parameters(), lr=C["ppo_lr"])
     sampler = make_sampler(dep, regime, pool, na_target)
     # validation sub-problems: fixed across seeds, drawn the same way as training ones
@@ -829,19 +857,22 @@ def train_ppo(W, dep, regime, seed, n_threads, curve_path, train_world=None, poo
         "n_cand": int(probe["act"].size), "budget": int(probe["B"]),
         "n_reward": int(probe["rew"].size), "n_visible": int(probe["vis"].size),
         "deploy_n_cand": int(dep["act"].size), "deploy_budget": B_DEPLOY,
-        "size_matched": na_target is not None, "rich": bool(rich)}
+        "size_matched": na_target is not None, "rich": bool(rich),
+        "keep": None if keep is None else [feature_names(regime, rich)[i] for i in keep],
+        "rounds": rounds, "hidden": C["ppo_hidden"] if hidden is None else hidden,
+        "epochs": n_epochs, "one_batch": bool(one_batch), "t_max": tmax}
     log(f"  train scale: {scale}")
 
     def fl_logits(X):                     # facility-location reference on the same episodes
         return X[:, GO_FEATS.index("fl_gain")]
 
-    def val_score(fn):
+    def val_score(fn, keep_=keep):
         return float(np.mean([rollout(WT, ep, regime, fn, np.random.default_rng(0), "greedy", rs,
-                                      rich=rich)[1][-1]
+                                      rich=rich, keep=keep_, rounds=rounds)[1][-1]
                               for ep, rs in zip(val, val_rs)]))
 
     vr = np.random.default_rng(1)
-    val_ref = {"facility": val_score(fl_logits),
+    val_ref = {"facility": val_score(fl_logits, None),      # reads the full feature row
                "random": float(np.mean([rs.mrr(ep["act"][vr.choice(ep["act"].size, ep["B"], replace=False)])
                                         for ep, rs in zip(val, val_rs) for _ in range(5)]))}
     log(f"  val reference: facility={val_ref['facility']:.4f} random={val_ref['random']:.4f}")
@@ -852,7 +883,8 @@ def train_ppo(W, dep, regime, seed, n_threads, curve_path, train_world=None, poo
     def checkpoint(it):
         fn = export_np(net)
         v = val_score(fn)
-        ch = rollout(W, dep_ep, regime, fn, np.random.default_rng(0), "greedy", rich=rich)[0]
+        ch = rollout(W, dep_ep, regime, fn, np.random.default_rng(0), "greedy", rich=rich,
+                     keep=keep, rounds=rounds)[0]
         r = rep_fn(ch)
         row = {"iter": it, "val_mrr": v, "rep_mrr": r["mrr"], "rep_top1": r["top1"], **val_ref}
         curve.append(row)
@@ -874,7 +906,8 @@ def train_ppo(W, dep, regime, seed, n_threads, curve_path, train_world=None, poo
             rs = RewardSet(WT, ep["rew"])
             M, recs = [], []
             for _g in range(C["ppo_group"]):
-                _, mr, rec = rollout(WT, ep, regime, fn, rng, "sample", rs, True, C["t_max"], rich)
+                _, mr, rec = rollout(WT, ep, regime, fn, rng, "sample", rs, True, tmax, rich,
+                                     keep=keep, rounds=rounds)
                 M.append(mr)
                 recs.append(rec)
             M = np.array(M)
@@ -901,8 +934,8 @@ def train_ppo(W, dep, regime, seed, n_threads, curve_path, train_world=None, poo
                                   torch.from_numpy(offs[:-1] + ks))
         old_all = old_all.numpy()
         # PPO epochs over minibatches of whole episodes (an episode's rows are contiguous)
-        n_mb = max(1, min(8, len(ep_dec)))
-        for _e in range(C["ppo_epochs"]):
+        n_mb = 1 if one_batch else max(1, min(8, len(ep_dec)))
+        for _e in range(n_epochs):
             for mb in np.array_split(rng.permutation(len(ep_dec)), n_mb):
                 decs = np.concatenate([np.arange(*ep_dec[i]) for i in mb])
                 rows = np.concatenate([np.arange(offs[ep_dec[i][0]], offs[ep_dec[i][1]]) for i in mb])
@@ -928,15 +961,24 @@ def train_ppo(W, dep, regime, seed, n_threads, curve_path, train_world=None, poo
     last = curve[-1]
     extra = {}
     if extra_deploys:
+        # the LAST iterate too: deploying it instead of the validation-selected one is the
+        # checkpoint-selection ablation, free because it needs no extra training
+        fn_last = export_np(net)
         net.load_state_dict(best["state"])
         fn = export_np(net)
         for name, (dep_x, rep_x) in extra_deploys.items():
-            ch = rollout(W, deploy_episode(dep_x), regime, fn, np.random.default_rng(0), "greedy", rich=rich)[0]
-            extra[name] = {"chosen": [int(c) for c in ch], "rep": rep_x(ch)}
-            log(f"  extra deploy {name}: rep mrr={extra[name]['rep']['mrr']:.4f}")
+            ch = rollout(W, deploy_episode(dep_x), regime, fn, np.random.default_rng(0), "greedy", rich=rich,
+                         keep=keep, rounds=rounds)[0]
+            cl = rollout(W, deploy_episode(dep_x), regime, fn_last, np.random.default_rng(0), "greedy",
+                         rich=rich, keep=keep, rounds=rounds)[0]
+            extra[name] = {"chosen": [int(c) for c in ch], "rep": rep_x(ch),
+                           "chosen_last": [int(c) for c in cl], "rep_last": rep_x(cl)}
+            log(f"  extra deploy {name}: rep mrr={extra[name]['rep']['mrr']:.4f} "
+                f"(last iterate {extra[name]['rep_last']['mrr']:.4f})")
     np.savez(curve_path.replace(".curve.jsonl", ".policy.npz"),
              **{k: v.numpy() for k, v in best["state"].items()},
-             features=np.array(feature_names(regime, rich)))
+             features=np.array(feature_names(regime, rich) if keep is None
+                               else [feature_names(regime, rich)[i] for i in keep]))
     return {"chosen": best["chosen"], "rep": best["rep"], "best_iter": best["iter"],
             "best_val": best["val"], "val_ref": val_ref, "last_rep_mrr": last["rep_mrr"],
             "last_val_mrr": last["val_mrr"], "features": feature_names(regime, rich),
@@ -944,6 +986,39 @@ def train_ppo(W, dep, regime, seed, n_threads, curve_path, train_world=None, poo
 
 
 # ================================================================ tabular PG
+# ================================================== PPO ablations (2026-11-28)
+# The zero-shot cross-line PPO (ppo_peek_xline) carries engineering inherited from the
+# blind regime that a reader may not be able to motivate. Each variant removes ONE piece;
+# ppo_xl_full re-runs the original unchanged (it must reproduce ppo_peek_xline's chosen
+# sets exactly) and every variant also deploys its last iterate, so checkpoint selection
+# is ablated for free. Pre-registered in GAPS.md before any of these ran.
+_PEEK_NAMES = GO_FEATS + PEEK_FEATS + NB_FEATS + CTX_FEATS        # == feature_names("peek")
+
+
+def _drop(*groups):
+    gone = {f for g in groups for f in g}
+    return [i for i, f in enumerate(_PEEK_NAMES) if f not in gone]
+
+
+PPO_XL = {
+    "ppo_xl_full": {},                                   # reproduction + last-iterate deploy
+    "ppo_xl_terminal": {"rounds": 1},                    # no per-round credit: terminal reward
+    "ppo_xl_reinforce": {"epochs": 1, "one_batch": True},  # no clipped surrogate: vanilla PG
+    "ppo_xl_linear": {"hidden": 0},                      # no MLP: linear scoring policy
+    "ppo_xl_tfull": {"t_max": None},                     # no target sub-sampling in training
+    "ppo_xl_nonb": {"keep": _drop(NB_FEATS)},            # no GO-neighbourhood signature features
+    "ppo_xl_nopeek": {"keep": _drop(PEEK_FEATS)},        # no own-signature features
+    "ppo_xl_noctx": {"keep": _drop(CTX_FEATS)},          # no episode-context features
+    "ppo_xl_go": {"keep": _drop(PEEK_FEATS, NB_FEATS)},  # prior (GO) features only
+    # the pre-registered simple method: terminal reward + vanilla PG + linear scores (a
+    # linear score makes the context features a per-decision constant that cancels in the
+    # softmax, so it is the 13 candidate features, 14 parameters)
+    "ppo_xl_simple": {"rounds": 1, "epochs": 1, "one_batch": True, "hidden": 0,
+                      "keep": _drop(CTX_FEATS)},
+}
+assert _PEEK_NAMES == feature_names("peek")
+
+
 def train_pg_tab(W, dep, seed, boot, curve_path, rep_fn=None, baseline=True, ent_c=0.0, reward=None):
     """REINFORCE, leave-one-out baseline, Adam, on Plackett-Luce logits theta.
 
@@ -1401,7 +1476,7 @@ def main():
             rw = WideReward(W, dep["act"], dep["aux"]) if wide else None
             r = cem(W, dep, seed, curve, alpha=(CEM_WIDE if wide else CEM_ALPHA)[me], reward=rw)
             res = [dict(base, method=me, regime="peek", **{f"rep_{k}": v for k, v in r.pop("rep").items()}, **r)]
-        elif me == "ppo_peek_xline":
+        elif me == "ppo_peek_xline" or me in PPO_XL:
             # Amortised: one PPO policy trained on the OTHER line's whole screen at deployment
             # scale, selected on that line's validation sub-problems, then rolled out on every
             # split in PJ_RLA_DEPLOY_SPLITS of this line with no reward evaluation here.
@@ -1414,11 +1489,12 @@ def main():
                 d2 = split_of(W.K, s2)
                 ex[str(s2)] = (d2, Reporter(W, d2["rep"], d2["act"]))
             r = train_ppo(W, dep, "peek", seed, a.threads, curve, pool=np.arange(WO.K), train_world=WO,
-                          na_target=int(dep["act"].size), extra_deploys=ex)
+                          na_target=int(dep["act"].size), extra_deploys=ex, **PPO_XL.get(me, {}))
             extra = r.pop("extra")
             r.pop("chosen"), r.pop("rep")
             res = [dict(base, method=me, regime="peek_xline", split=int(s2), trained_with_split=sp,
-                        **{f"rep_{k}": v for k, v in e["rep"].items()}, chosen=e["chosen"], **r)
+                        **{f"rep_{k}": v for k, v in e["rep"].items()}, chosen=e["chosen"],
+                        chosen_last=e["chosen_last"], rep_mrr_last=e["rep_last"]["mrr"], **r)
                    for s2, e in extra.items()]
         elif me in SA_TSCALE or me == "greedy_swap":
             r = (greedy_swap(W, dep, seed, curve) if me == "greedy_swap"

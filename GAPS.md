@@ -1497,6 +1497,104 @@ reward genes, reward noise still binds. That is exactly where the RL methods sep
 published ones. The RPE1 tie is therefore not a weakness of RL to engineer around. Moving
 it would take a different predictor or budget, both of which are fixed by the task definition.
 
+### Pre-registration: which parts of the amortised PPO are needed? (written 2026-11-28, before any run)
+
+The amortised PPO (`ppo_peek_xline`, Result 2 above) inherited engineering from the blind
+regime that is hard to motivate in the peek regime it now runs in:
+
+- **4 reward rounds with per-round credit.** In peek, nothing is revealed between rounds,
+  so the rounds exist only to evaluate the reward 4 times per episode.
+- **17 hand-made features.**
+- **A 2 × 32 MLP.**
+- **PPO's clipped multi-epoch surrogate.**
+- **Proxy targets sub-sampled to 400 in training** but not at deployment, so features are
+  computed differently in the two.
+- **A checkpoint picked on validation sub-problems.**
+
+(The ±15 % jitter of the sub-problem proportions is inert here: with size matching, the
+candidate count and budget are fixed and the jitter is never used.)
+
+Each variant below removes one piece (`rl_acquire.PPO_XL`). Everything else is unchanged:
+trained on the other line at deployment scale, seeds 0–2, and deployed on the same 15
+fresh splits (1804–3204), both lines.
+
+| variant | removes |
+|---|---|
+| `ppo_xl_full` | nothing. It re-runs `ppo_peek_xline` and must choose the same sets. |
+| `ppo_xl_terminal` | per-round credit: 1 round, advantage = group z-score of the final reward |
+| `ppo_xl_reinforce` | the clipped surrogate: 1 epoch, 1 minibatch, i.e. vanilla policy gradient with the group baseline |
+| `ppo_xl_linear` | the MLP: logit = w · features |
+| `ppo_xl_tfull` | target sub-sampling: training features computed exactly as at deployment |
+| `ppo_xl_nonb` / `_nopeek` / `_noctx` | the 3 neighbourhood / 4 own-signature / 4 context features |
+| `ppo_xl_go` | every signature feature: the 6 GO features only (plus context) |
+| `ppo_xl_simple` | all three of: rounds, surrogate, MLP. That leaves a linear score on 13 features, i.e. 14 parameters (context features cancel in a linear softmax). |
+
+Every variant also deploys its **last iterate**: this is the checkpoint-selection
+ablation, and it needs no extra training.
+
+**Bar (the original one).** Report MRR on K562 against `sa_best_oracle` and against
+`dv_best_oracle`: per-split paired difference (seeds averaged first), two-sided p < 0.05
+**and** ≥ 12/15 splits won.
+
+**Decision rules.**
+
+- A piece is **unnecessary** if its ablation still clears the bar against both baselines.
+  It is **needed** if the ablation fails either one.
+- **Adoption:** if `ppo_xl_simple` clears both, it becomes the presented amortised
+  method, with the full method kept beside it. If it fails, the full method stays, and
+  each piece that the single-piece ablations found to be needed is named as the reason.
+- RPE1 is reported but decides nothing, since the full method already ties there.
+- The paired difference against `ppo_xl_full` is reported, not claimed.
+
+**Result (jobs 130618 smoke, 130619: 60 runs × 15 deployments, 0 errors; report 130620).**
+The reproduction is exact: `ppo_xl_full` chose `ppo_peek_xline`'s set in 90/90 runs. Each
+row is one ablation on K562, report MRR, paired per split (seeds averaged first). "Bar" means
+the pre-registered test against both oracles: p < 0.05 and at least 12/15 splits won.
+
+| K562, ablation | ÷ random | vs annealing oracle | vs data-valuation oracle | vs full | verdict |
+|---|---:|---|---|---|---|
+| full (reproduction) | 1.356× | +0.0113 (13/15, p 2e-4) | +0.0173 (15/15, p 1e-4) | — | passes |
+| − checkpoint selection (last iterate) | 1.345× | +0.0093 (12/15, p 0.009) | +0.0153 (12/15, p 0.002) | −0.0020 (5/15, p 0.33) | **unnecessary** |
+| − per-round credit (terminal reward) | 1.353× | +0.0107 (13/15, p 0.003) | +0.0167 (13/15, p 3e-4) | −0.0006 (7/15, p 0.75) | **unnecessary** |
+| − target sub-sampling | 1.341× | +0.0086 (12/15, p 0.012) | +0.0145 (13/15, p 0.003) | −0.0028 (7/15, p 0.24) | **unnecessary** |
+| − context features | 1.350× | +0.0101 (**11**/15, p 0.004) | +0.0161 (13/15, p 4e-4) | −0.0012 (7/15, p 0.54) | needed by the rule (misses by one split) |
+| − neighbourhood features | 1.315× | +0.0043 (9/15, p 0.23) | +0.0103 (12/15, p 0.006) | −0.0070 (4/15, p 0.03) | needed |
+| − MLP (linear scores) | 1.263× | −0.0045 (2/15) | +0.0015 (7/15) | −0.0158 (0/15, p 4e-7) | needed |
+| − clipped multi-epoch surrogate (vanilla PG) | 1.197× | −0.0158 (1/15) | −0.0098 (4/15) | −0.0271 (0/15, p 4e-10) | needed (but see below) |
+| − own-signature features | 1.204× | −0.0145 (3/15) | −0.0085 (3/15) | −0.0258 (0/15, p 4e-9) | needed |
+| GO features only | 1.227× | −0.0108 (2/15) | −0.0048 (5/15) | −0.0221 (0/15, p 1e-6) | needed |
+| **simple** (linear + vanilla PG + terminal) | 1.050× | −0.0412 (0/15) | −0.0352 (1/15) | −0.0525 (0/15, p 1e-8) | **fails: full method stays** |
+
+- **Three pieces of the inherited engineering can go** without losing the claim: the
+  4-round credit assignment, the validation-selected checkpoint, and the training-only
+  target sub-sampling. In each case the difference from the full method is under 0.003 MRR
+  and not significant.
+- **The pre-registered simple method fails badly.** It finishes below greedy + swap, and
+  below the GO facility baseline even on its own training-line validation
+  (0.109 vs 0.117). So the full method stays, as the rule says.
+- **The policy needs its capacity and its signature features.** A linear score plateaus in
+  training (validation 0.128 vs 0.142 for the MLP, flat from iteration 60 to 120), so it is
+  capacity-limited, not undertrained. Dropping the candidate's own-signature features costs
+  the most of any single ablation: what transfers across lines is reading the candidate's
+  signature, not GO structure (GO alone gives 1.23×).
+- **The vanilla-PG ablation confounds two things.** Besides removing the clip, it takes
+  1 gradient step per batch where PPO takes 32 (4 epochs × 8 minibatches). Its validation was
+  still rising at iteration 120 (0.108 → 0.124 from iteration 60), so the result shows that
+  **reusing samples** matters at this budget. It does not show that the clip itself does; that
+  would need a matched-update control.
+
+Reported, not claimed. Both are post hoc, chosen after seeing these splits:
+
+- **Combining two removable pieces.** The terminal-reward run deployed at its last iterate
+  (no per-round credit and no checkpoint selection) gets K562 +0.0120 vs the annealing oracle
+  (15/15, p 1e-4) and +0.0180 vs the data-valuation oracle (15/15, p 3e-5).
+- **Terminal reward is slightly better on RPE1** than the full method: +0.0029 (13/15, p 0.03).
+  With it, RPE1 also beats the annealing oracle (+0.0052, 14/15, p 0.013), though not data
+  valuation (−0.0016).
+
+A cleaner "PPO, terminal reward, last iterate" would need fresh splits to be claimed.
+
+
 ---
 
 ## Case studies: the gap and the improvement, gene by gene

@@ -34,6 +34,10 @@ BASE = ["go_facility", "greedy_aux_all"]
 RUNS = ["pg_tab", "pg_tab_boot", "critic_shrink", "sa", "sa_cold", "sa_hot", "greedy_swap",
         "cem", "cem_slow", "cem_fast", "pg_tab_nobase", "ppo_peek_xline",
         "pg_ent01", "pg_ent03", "pg_ent10", "pg_wide", "pg_wide_ent03", "cem_wide", "cem_wide_slow", "cem_wide_fast"]
+# the PPO ablations of 2026-11-28 (rl_acquire.PPO_XL); "<v>_last" deploys the last iterate
+XL = list(RA.PPO_XL)
+XL_LAST = [v + "_last" for v in XL]
+RUNS += XL
 # published methods (scripts/related_work.py, artifacts/rl_acquire/related/runs)
 RELATED = ["dv_shapley", "dv_banzhaf", "dv_datamodels", "rep_facility_sig", "rep_coreset_sig", "iterpert"]
 # derived: greedy over every candidate, from greedy_swap's own starting point (splits with
@@ -68,7 +72,19 @@ LABEL = {"go_facility": "GO facility location (static, blind floor)",
          "pg_wide_ent03": "max-entropy REINFORCE c 0.3, wide reward",
          "cem_wide": "CEM alpha 0.1, wide reward", "cem_wide_slow": "CEM alpha 0.03, wide reward",
          "cem_wide_fast": "CEM alpha 0.3, wide reward",
-         "cem_wide_best_oracle": "CEM, wide reward, best of 3 rates per split (oracle on report)"}
+         "cem_wide_best_oracle": "CEM, wide reward, best of 3 rates per split (oracle on report)",
+         "ppo_xl_full": "PPO xline, re-run unchanged (reproduction)",
+         "ppo_xl_terminal": "PPO xline − per-round credit (terminal reward)",
+         "ppo_xl_reinforce": "PPO xline − clipped surrogate (vanilla PG, group baseline)",
+         "ppo_xl_linear": "PPO xline − MLP (linear scores)",
+         "ppo_xl_tfull": "PPO xline − target sub-sampling",
+         "ppo_xl_nonb": "PPO xline − neighbourhood features",
+         "ppo_xl_nopeek": "PPO xline − own-signature features",
+         "ppo_xl_noctx": "PPO xline − context features",
+         "ppo_xl_go": "PPO xline, GO features only",
+         "ppo_xl_simple": "**simple: linear scores + vanilla PG + terminal reward, trained on the OTHER line**"}
+LABEL.update({v + "_last": LABEL[v].replace("**", "") + ", last iterate (no checkpoint selection)" for v in XL})
+DERIVED_LAST = XL_LAST
 DERIVED = ["greedy_from_swap", "sa_best_oracle", "cem_best_oracle", "dv_best_oracle", "cem_wide_best_oracle"]
 ORACLES = {"sa_best_oracle": ("sa", "sa_cold", "sa_hot"), "cem_best_oracle": ("cem", "cem_slow", "cem_fast"),
            "dv_best_oracle": ("dv_shapley", "dv_banzhaf", "dv_datamodels"),
@@ -81,7 +97,12 @@ COMPARE = [("pg_tab", ["greedy_aux_all", "greedy_from_swap", "sa", "sa_best_orac
            *[(v, ["pg_tab", "cem_best_oracle", "cem_wide_best_oracle", "dv_best_oracle", "sa_best_oracle"])
              for v in ("pg_ent01", "pg_ent03", "pg_ent10", "pg_wide", "pg_wide_ent03")],
            ("ppo_peek_xline", ["greedy_aux_all", "greedy_from_swap", "sa_best_oracle", "greedy_swap",
-                               "cem_best_oracle", "pg_tab", "dv_best_oracle", "iterpert"])]
+                               "cem_best_oracle", "pg_tab", "dv_best_oracle", "iterpert"]),
+           # PPO ablations: each variant against the unchanged re-run and the two oracle baselines
+           ("ppo_xl_full", ["ppo_xl_full_last", "sa_best_oracle", "dv_best_oracle"]),
+           *[(v, ["ppo_xl_full", "sa_best_oracle", "dv_best_oracle"]) for v in XL[1:]],
+           ("ppo_xl_simple", ["pg_tab", "cem_best_oracle", "greedy_swap", "ppo_xl_simple_last"]),
+           *[(v + "_last", ["sa_best_oracle", "dv_best_oracle"]) for v in ("ppo_xl_full", "ppo_xl_simple")]]
 
 
 def tstat(d):
@@ -119,9 +140,17 @@ def main():
                 raw.append(r)
     raw += [dict(r, method="greedy_from_swap", chosen=r["greedy_chosen"]) for r in raw
             if r.get("method") == "greedy_swap" and r.get("greedy_chosen")]
-    raw = [r for r in raw if r.get("method") in BASE + RUNS + RELATED + ["greedy_from_swap"] and r.get("chosen")]
+    raw += [dict(r, method=r["method"] + "_last", chosen=r["chosen_last"]) for r in raw
+            if r.get("method") in XL and r.get("chosen_last")]
+    raw = [r for r in raw if r.get("method") in BASE + RUNS + RELATED + DERIVED_LAST + ["greedy_from_swap"]
+           and r.get("chosen")]
     have = sorted({r["method"] for r in raw})
-    if not set(have) & {"sa", "greedy_swap", "cem", "ppo_peek_xline", "pg_tab_nobase"} | set(RELATED):
+    # reproduction check: ppo_xl_full re-runs ppo_peek_xline unchanged, so its chosen sets must match
+    orig = {(r["dataset"], r["split"], r["seed"]): r["chosen"] for r in raw if r["method"] == "ppo_peek_xline"}
+    rep_pairs = [(sorted(r["chosen"]) == sorted(orig[k])) for r in raw if r["method"] == "ppo_xl_full"
+                 for k in [(r["dataset"], r["split"], r["seed"])] if k in orig]
+    repro = f"{sum(rep_pairs)}/{len(rep_pairs)}" if rep_pairs else "n/a"
+    if not set(have) & {"sa", "greedy_swap", "cem", "ppo_peek_xline", "pg_tab_nobase"} | set(RELATED) | set(XL):
         print("GATE NOT MET: no optimiser-comparison runs on disk yet (NFS can hide fresh files ~10 min)")
         return 0
 
@@ -157,7 +186,7 @@ def main():
 
     table, tests = [], []
     for ds in RA.DATASETS:
-        for m in BASE + RUNS + RELATED + DERIVED:
+        for m in BASE + RUNS + RELATED + DERIVED + DERIVED_LAST:
             xs = [x for x in recs if x["dataset"] == ds and x["method"] == m]
             if not xs:
                 continue
@@ -186,9 +215,10 @@ def main():
     L = ["# RL vs classical and distribution-based optimisers (peek regime)", "",
          f"Splits {splits}, seeds 0-2. Every set re-scored here; own-reward drift vs the training "
          f"env: mean {np.mean(drift):.5f}, max {np.max(drift):.5f}." if drift else "", "",
+         f"PPO reproduction: ppo_xl_full chose exactly ppo_peek_xline's set in {repro} (dataset, split, seed) runs.", "",
          "| method | K562 own reward | K562 report ÷ random | RPE1 own reward | RPE1 report ÷ random |",
          "|---|---:|---:|---:|---:|"]
-    for m in BASE + RUNS + RELATED + DERIVED:
+    for m in BASE + RUNS + RELATED + DERIVED + DERIVED_LAST:
         cells = []
         for ds in RA.DATASETS:
             t = next((t for t in table if t["dataset"] == ds and t["method"] == m), None)
@@ -215,7 +245,7 @@ def main():
         L += ["", f"Error files on disk: {errors}"]
     tag = f"_s{splits[0]}-{splits[-1]}"      # one file per split set, so reports never overwrite
     with open(os.path.join(od, f"summary{tag}.json"), "w") as f:
-        json.dump({"splits": splits, "table": table, "tests": tests, "random": {f"{k[0]}__s{k[1]}": v for k, v in rand.items()},
+        json.dump({"splits": splits, "ppo_reproduction": repro, "table": table, "tests": tests, "random": {f"{k[0]}__s{k[1]}": v for k, v in rand.items()},
                    "records": recs, "errors": errors}, f, indent=1)
     with open(os.path.join(od, f"report{tag}.md"), "w") as f:
         f.write("\n".join(L) + "\n")
