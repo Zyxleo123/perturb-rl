@@ -809,7 +809,8 @@ def seg_logp(torch, net, X, seg, nseg, act_rows):
 # ========================================================================= PPO
 def train_ppo(W, dep, regime, seed, n_threads, curve_path, train_world=None, pool=None,
               na_target=None, rich=False, rep_fn=None, extra_deploys=None, keep=None,
-              rounds=R_ROUNDS, hidden=None, epochs=None, one_batch=False, t_max="cfg"):
+              rounds=R_ROUNDS, hidden=None, epochs=None, one_batch=False, t_max="cfg",
+              clip="cfg", iter_mult=1):
     """Train on `train_world` (default: the deployment world W), deploy on W.
 
     Ablation knobs (2026-11-28, PPO_XL below; defaults reproduce every earlier run):
@@ -820,6 +821,8 @@ def train_ppo(W, dep, regime, seed, n_threads, curve_path, train_world=None, poo
       epochs, one_batch   epochs=1 with one minibatch is vanilla policy gradient with the
                  group baseline: the ratio is exactly 1, so the clip never binds
       t_max      proxy targets sub-sampled per training episode; None = all (as deployed)
+      clip       PPO ratio clip; None = unclipped importance-weighted surrogate (same reuse)
+      iter_mult  training iterations x this (the vanilla-PG step-count control)
 
     `extra_deploys` (added 2026-11-25): {name: (dep, rep_fn)} further deployment splits of
     W on which the SELECTED policy is rolled out once at the end. With train_world set to
@@ -843,6 +846,8 @@ def train_ppo(W, dep, regime, seed, n_threads, curve_path, train_world=None, poo
     net = make_mlp(torch, d, C["ppo_hidden"] if hidden is None else hidden)
     tmax = C["t_max"] if t_max == "cfg" else t_max
     n_epochs = C["ppo_epochs"] if epochs is None else epochs
+    eps = C["ppo_clip"] if clip == "cfg" else (1e9 if clip is None else clip)
+    n_iters = C["ppo_iters"] * iter_mult
     opt = torch.optim.Adam(net.parameters(), lr=C["ppo_lr"])
     sampler = make_sampler(dep, regime, pool, na_target)
     # validation sub-problems: fixed across seeds, drawn the same way as training ones
@@ -860,7 +865,8 @@ def train_ppo(W, dep, regime, seed, n_threads, curve_path, train_world=None, poo
         "size_matched": na_target is not None, "rich": bool(rich),
         "keep": None if keep is None else [feature_names(regime, rich)[i] for i in keep],
         "rounds": rounds, "hidden": C["ppo_hidden"] if hidden is None else hidden,
-        "epochs": n_epochs, "one_batch": bool(one_batch), "t_max": tmax}
+        "epochs": n_epochs, "one_batch": bool(one_batch), "t_max": tmax,
+        "clip": None if eps >= 1e9 else eps, "iters": n_iters}
     log(f"  train scale: {scale}")
 
     def fl_logits(X):                     # facility-location reference on the same episodes
@@ -897,7 +903,7 @@ def train_ppo(W, dep, regime, seed, n_threads, curve_path, train_world=None, poo
         log(f"  it={it:4d} val={v:.4f} (fac {val_ref['facility']:.4f}) deploy rep mrr={r['mrr']:.4f}")
 
     checkpoint(0)
-    for it in range(1, C["ppo_iters"] + 1):
+    for it in range(1, n_iters + 1):
         t0 = time.time()
         fn = export_np(net)
         Xs, ks, advs, finals, ep_dec = [], [], [], [], []
@@ -947,7 +953,7 @@ def train_ppo(W, dep, regime, seed, n_threads, curve_path, train_world=None, poo
                 adv = torch.from_numpy(adv_all[decs])
                 ratio = torch.exp(lp - torch.from_numpy(old_all[decs]))
                 pg = -torch.min(ratio * adv,
-                                torch.clamp(ratio, 1 - C["ppo_clip"], 1 + C["ppo_clip"]) * adv).mean()
+                                torch.clamp(ratio, 1 - eps, 1 + eps) * adv).mean()
                 loss = pg - C["ppo_ent"] * ent.mean()
                 opt.zero_grad()
                 loss.backward()
@@ -956,7 +962,7 @@ def train_ppo(W, dep, regime, seed, n_threads, curve_path, train_world=None, poo
         if it % 5 == 0 or SMOKE:
             log(f"  it={it:4d} train final mrr={np.mean(finals):.4f} ent={ent.mean().item():.3f} "
                 f"decisions={nseg} rows={Xall.shape[0]} ({time.time() - t0:.1f}s)")
-        if it % C["val_every"] == 0 or it == C["ppo_iters"]:
+        if it % C["val_every"] == 0 or it == n_iters:
             checkpoint(it)
     last = curve[-1]
     extra = {}
@@ -1015,6 +1021,10 @@ PPO_XL = {
     # softmax, so it is the 13 candidate features, 14 parameters)
     "ppo_xl_simple": {"rounds": 1, "epochs": 1, "one_batch": True, "hidden": 0,
                       "keep": _drop(CTX_FEATS)},
+    # matched-update controls for the vanilla-PG ablation (added 2026-11-28, after it):
+    # ppo_xl_reinforce removed the clip AND 31 of PPO's 32 gradient steps per batch
+    "ppo_xl_noclip": {"clip": None},                     # PPO's reuse, no clip: isolates the clip
+    "ppo_xl_reinforce_x4": {"epochs": 1, "one_batch": True, "iter_mult": 4},  # vanilla PG, 4x longer
 }
 assert _PEEK_NAMES == feature_names("peek")
 

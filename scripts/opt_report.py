@@ -82,7 +82,9 @@ LABEL = {"go_facility": "GO facility location (static, blind floor)",
          "ppo_xl_nopeek": "PPO xline − own-signature features",
          "ppo_xl_noctx": "PPO xline − context features",
          "ppo_xl_go": "PPO xline, GO features only",
-         "ppo_xl_simple": "**simple: linear scores + vanilla PG + terminal reward, trained on the OTHER line**"}
+         "ppo_xl_simple": "**simple: linear scores + vanilla PG + terminal reward, trained on the OTHER line**",
+         "ppo_xl_noclip": "PPO xline − clip (same sample reuse, unclipped ratio)",
+         "ppo_xl_reinforce_x4": "PPO xline − surrogate, vanilla PG trained 4x longer"}
 LABEL.update({v + "_last": LABEL[v].replace("**", "") + ", last iterate (no checkpoint selection)" for v in XL})
 DERIVED_LAST = XL_LAST
 DERIVED = ["greedy_from_swap", "sa_best_oracle", "cem_best_oracle", "dv_best_oracle", "cem_wide_best_oracle"]
@@ -101,6 +103,8 @@ COMPARE = [("pg_tab", ["greedy_aux_all", "greedy_from_swap", "sa", "sa_best_orac
            # PPO ablations: each variant against the unchanged re-run and the two oracle baselines
            ("ppo_xl_full", ["ppo_xl_full_last", "sa_best_oracle", "dv_best_oracle"]),
            *[(v, ["ppo_xl_full", "sa_best_oracle", "dv_best_oracle"]) for v in XL[1:]],
+           ("ppo_xl_reinforce_x4", ["ppo_xl_reinforce"]),
+           ("ppo_xl_terminal_last", ["sa_best_oracle", "dv_best_oracle", "ppo_xl_full", "pg_tab"]),
            ("ppo_xl_simple", ["pg_tab", "cem_best_oracle", "greedy_swap", "ppo_xl_simple_last"]),
            *[(v + "_last", ["sa_best_oracle", "dv_best_oracle"]) for v in ("ppo_xl_full", "ppo_xl_simple")]]
 

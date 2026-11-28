@@ -1594,6 +1594,42 @@ Reported, not claimed. Both are post hoc, chosen after seeing these splits:
 
 A cleaner "PPO, terminal reward, last iterate" would need fresh splits to be claimed.
 
+### Pre-registration: the cleaner PPO on new splits, and a matched-update control (written 2026-11-28, before any run)
+
+**1. Confirmation on new splits.** These are 15 splits, 3304–4704, that no method has
+touched. The cross-line policies are trained exactly as before: `ppo_xl_full` and
+`ppo_xl_terminal`, seeds 0–2, on the other line. Training never sees a target split, so
+these are the same policies; only the deployment splits are new.
+
+Re-run on the new splits, both lines, seeds 0–2:
+
+- annealing, 3 schedules (`sa_best_oracle`);
+- data valuation, 3 methods (`dv_best_oracle`);
+- REINFORCE;
+- greedy + swap.
+
+**Claim C1:** `ppo_xl_terminal_last` clears the original bar on K562 against both oracles.
+This is the variant with terminal reward and the last iterate, i.e. no per-round credit and
+no checkpoint selection, which was chosen post hoc above.
+
+- If C1 passes, it replaces the full method as the presented amortised PPO.
+- Reported, not claimed: `ppo_xl_full` against the oracles (a replication of Result 2),
+  REINFORCE against the oracles (a replication of the REINFORCE claim), and RPE1.
+
+**2. Matched-update control for the vanilla-PG ablation.** This runs on splits 1804–3204,
+where the ablation ran, both lines. It is a diagnostic, not a claim.
+
+| run | what it does | what it tests |
+|---|---|---|
+| `ppo_xl_noclip` | PPO's 4 epochs × 8 minibatches with an unclipped ratio | the clip, at matched sample reuse |
+| `ppo_xl_reinforce_x4` | vanilla PG, 4× the iterations | whether vanilla PG was undertrained. It gets 4× the samples, but still 1/8 of PPO's gradient steps (32× would take ~32 h per run). |
+
+Readings, on K562 report MRR, split-level p < 0.05:
+
+- **The clip is needed** if `ppo_xl_noclip` < `ppo_xl_full`. If not, sample reuse is what
+  matters.
+- **Vanilla PG was undertrained** if `ppo_xl_reinforce_x4` > `ppo_xl_reinforce`.
+
 
 ---
 
