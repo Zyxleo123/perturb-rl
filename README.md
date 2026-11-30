@@ -40,6 +40,7 @@ PJ_REL_SMOKE=1 PJ_RLA_SPLITS=4 PJ_REL_SEEDS=0 ./submit.sh related_smoke   # ever
 ./submit.sh story        # gap / improvement case studies: per-gene data (CPU, ~11 min) -> fig18-fig21
 ./submit.sh storyfigs    # redraw fig18-fig21 from artifacts/story/ only (cheap)
 ./submit.sh paperfigs    # re-render fig13/15/16/17 in the fig18-21 journal style (cheap)
+./submit.sh posterfigs   # poster figures at printed size (48x36 in) + poster_numbers.json (cheap)
 ./submit.sh repr         # why the unseen-gene predictor fails: probe -> pred -> sel -> {curve, calib, gram} -> fig22 (CPU, ~1.5 h)
 python3 scripts/repr_splice.py   # then regenerate GAPS.md's generated repr block from those artifacts (login node, no compute)
 ./submit.sh recon        # re-check a per-gene reconciliation failure (diagnostic; writes nothing)
@@ -153,6 +154,7 @@ GPU in this pool (sm_70 v100 → sm_90 h200).
 | `46_story_data` | cpu | case-study data: per-gene ranks, kNN neighbourhoods, greedy's per-step gains → `artifacts/story/`; reconciles with `records.jsonl` |
 | `47_story_figs` | cpu | fig18-fig21 from `artifacts/story/` only |
 | `48_paper_figs` | cpu | fig13/15/16/17 re-rendered in the fig18-21 journal style, from saved artifacts |
+| `49_poster_figs` | cpu | poster_fig1/fig2 at printed poster size + `poster_numbers.json` (every split-level comparison the poster quotes, reconciled against the opt reports' own tests), from saved artifacts |
 | `50_repr_probe` | cpu | why GO-kNN fails on unseen genes: predictor-class ceilings, GO's neighbour ordering vs the true one, CSLS / hubness |
 | `51_repr_predict` | cpu | the predictor's similarity swapped for IterPert's 8 prior kernels, two richer GO views and a learned combination |
 | `52_repr_select` | cpu | ranking vs combining neighbours: kNN average, ridge over the atlas Gram, MMR; hyper-parameters out of fold |
@@ -206,6 +208,14 @@ beside each PNG). Their selection rules are deterministic and live in
 `scripts/story_draw.py`: the 25th/50th/75th-percentile genes (fig18), the largest rescue
 among genes REINFORCE ranks #1 (fig20), and the decision whose correlation is the median
 (fig21).
+
+The poster figures (`./submit.sh posterfigs`, `scripts/poster_figs.py`) reuse that style at
+printed size for a 48x36 in poster (one ~14 in column, 20-24 pt type):
+`poster_fig1_motivation` (Norman ceiling vs GEARS-as-reward top-1 by cells pooled; chance /
+cheap / ceiling on unseen gene / pair / context) and `poster_fig2_heldout` (report MRR over
+the random median, per split, on both fresh split sets 1804-3204 and 3304-4704). Every number
+the poster quotes is written to `figures/poster_numbers.json`, recomputed from the per-run
+records, so the poster text never carries a hand-copied figure.
 
 ### Two traps worth knowing about
 
