@@ -26,6 +26,7 @@
 #   ./submit.sh story                # gap/improvement case studies: data (CPU) -> fig18-fig21
 #   ./submit.sh storyfigs            # redraw fig18-fig21 from artifacts/story/ only (cheap)
 #   ./submit.sh paperfigs            # re-render fig13/15/16/17 in the fig18-21 journal style (cheap)
+#   ./submit.sh posterfigs           # poster figures at printed size + poster_numbers.json (cheap)
 #   ./submit.sh repr                 # the whole representation-anatomy chain: probe -> pred -> sel -> {curve, calib, gram} -> figs
 #   ./submit.sh reprprobe            # why the unseen-gene predictor fails: class ceiling / GO ordering / geometry
 #   ./submit.sh reprpred             # swap the predictor's gene representation: priors vs GO vs learned
@@ -274,6 +275,13 @@ if [ "$STAGE" = "paperfigs" ]; then
   # saved artifacts only (so every figure in a write-up looks the same). Cheap.
   ID[paperfigs]=$(sub "$J/48_paper_figs.sbatch")
   printf '  %-10s %s\n' paperfigs "${ID[paperfigs]}"
+fi
+
+if [ "$STAGE" = "posterfigs" ]; then
+  # Poster figures drawn at printed size, and every number the poster quotes, from the
+  # fresh-split opt reports (1804-3204, 3304-4704) only. Cheap.
+  ID[posterfigs]=$(sub "$J/49_poster_figs.sbatch")
+  printf '  %-10s %s\n' posterfigs "${ID[posterfigs]}"
 fi
 
 if [ "$STAGE" = "repr" ]; then
