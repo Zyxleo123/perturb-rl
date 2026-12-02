@@ -1400,6 +1400,11 @@ policy never evaluates a reward in the target line:
 
 Report ratios: amortised PPO 1.36× / 1.47× random (K562 / RPE1), against REINFORCE 1.35× / 1.56×.
 
+> **Update 2026-12-02.** On a second fresh set (3304–4704), the win over the annealing
+> oracle does not replicate at the bar: 9/15 splits, p 0.09. REINFORCE's own win holds at
+> 11/15 (p 0.011). Pooled over 30 splits, both remain significant (p ≤ 1e-4), but they win
+> about 3/4 of splits, not 4/5. See "the cleaner PPO on new splits" below.
+
 - **On K562, one policy trained on another cell line's screen matches per-problem REINFORCE
   and beats every classical optimiser, with zero target-line reward evaluations.**
   Annealing and greedy + swap each spent 19k–59k evaluations of the target's own reward on
@@ -1629,6 +1634,68 @@ Readings, on K562 report MRR, split-level p < 0.05:
 - **The clip is needed** if `ppo_xl_noclip` < `ppo_xl_full`. If not, sample reuse is what
   matters.
 - **Vanilla PG was undertrained** if `ppo_xl_reinforce_x4` > `ppo_xl_reinforce`.
+
+**Result 1 (jobs 132042 / 132043 / 132044, 40 tasks, 0 errors; report 132045): C1 fails, and
+the full method's win over annealing does not replicate either.** Every method has all 45 runs
+per line. K562, report MRR on the new splits 3304–4704, per split (seeds averaged first):
+
+| K562, new splits, minus … | annealing oracle | data-valuation oracle | ÷ random |
+|---|---|---|---:|
+| **cleaner PPO** (terminal reward, last iterate), C1 | +0.0072 (**9**/15, p 0.02) ✗ | +0.0148 (12/15, p 4e-4) ✓ | 1.377× |
+| full PPO (replicating Result 2) | +0.0048 (9/15, p 0.09) ✗ | +0.0124 (13/15, p 5e-4) ✓ | 1.364× |
+| REINFORCE (replicating its claim) | +0.0104 (**11**/15, p 0.011) ✗ by one split | +0.0179 (14/15, p 4e-5) ✓ | 1.397× |
+| annealing oracle itself | — | +0.0076 (11/15, p 0.008) | 1.336× |
+
+- **C1 fails** against the annealing oracle, because too few splits are won. Under the
+  pre-registered rule the full method stays the presented one.
+- The cleaner variant and the full method do not differ: +0.0024 (11/15, p 0.34).
+- **Neither cross-line PPO replicates its win over annealing on this second set of splits.**
+  REINFORCE's win stays significant but falls one split short of the bar.
+- **Every RL method beats data valuation again.** On this set the annealing oracle is the
+  harder baseline of the two.
+- On RPE1 the picture is unchanged:
+  - REINFORCE beats the annealing oracle (+0.0116, 14/15, p 4e-4) and greedy + swap.
+  - REINFORCE vs data valuation is +0.0077 (11/15, p 0.014).
+  - Both cross-line PPOs tie both oracles.
+
+Reported, not claimed: pooled over both fresh sets (30 splits, post hoc).
+
+| pooled, 30 splits | K562 vs annealing oracle | K562 vs data-valuation oracle | RPE1 vs annealing oracle |
+|---|---|---|---|
+| REINFORCE | +0.0101 (23/30, p 6e-5) | +0.0169 (28/30, p 8e-10) | +0.0111 (28/30, p 2e-7) |
+| full PPO, cross-line | +0.0080 (22/30, p 1e-4) | +0.0148 (28/30, p 2e-7) | +0.0029 (20/30, p 0.07) |
+| cleaner PPO, cross-line | +0.0096 (24/30, p 1e-5) | +0.0164 (27/30, p 2e-8) | +0.0033 (23/30, p 0.03) |
+
+**What the claims become.** On K562, every RL method beats the annealing oracle by about
+0.008–0.010 MRR, with tiny p-values, but it wins about three quarters of splits, not the
+four fifths the bar asks for. On the first fresh set that was just enough; on the second it
+was not.
+
+The supportable statements are:
+
+- On K562, RL beats both oracles on average and beats data valuation on almost every split.
+- The amortised policy matches per-problem REINFORCE on K562: −0.0032, 8/15, p 0.41 on the
+  new set.
+- "Wins ≥ 12/15 splits against annealing" is not reproducible for any method.
+
+**Result 2 (job 132041, 12 runs, 0 errors; report 132046): the clip is needed, and so is
+sample reuse.** Both diagnostics fire on K562.
+
+| K562, splits 1804–3204 | Δ report MRR | splits | p |
+|---|---|---|---|
+| no clip (same reuse), minus full | −0.0087 | 2/15 | 3e-4 |
+| … deployed at its last iterate, minus full | −0.0229 | 0/15 | 6e-8 |
+| vanilla PG 4× longer, minus vanilla PG | **+0.0196** | 14/15 | 4e-5 |
+| vanilla PG 4× longer, minus full | −0.0075 | 3/15 | 0.005 |
+
+- **Reusing samples without the clip is unstable.** The last iterate collapses (1.22×), and
+  even the validation-selected checkpoint loses to the clipped policy.
+- **Vanilla PG was mainly undertrained.** Four times the samples recover about 70 % of
+  its gap to PPO (−0.027 → −0.0075), still with 1/8 of PPO's gradient steps.
+- So the clipped multi-epoch surrogate earns its place: it is how this policy class gets
+  enough updates from a fixed sample budget without diverging.
+- RPE1 points the same way, more weakly: no clip −0.0031 (p 0.13); vanilla PG ×4 +0.0040
+  (p 0.013).
 
 
 ---
