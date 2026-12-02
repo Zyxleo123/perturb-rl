@@ -37,7 +37,7 @@ RUNS = ["pg_tab", "pg_tab_boot", "critic_shrink", "sa", "sa_cold", "sa_hot", "gr
 # the PPO ablations of 2026-11-28 (rl_acquire.PPO_XL); "<v>_last" deploys the last iterate
 XL = list(RA.PPO_XL)
 XL_LAST = [v + "_last" for v in XL]
-RUNS += XL
+RUNS += XL + ["am_greedy", "am_sample"]
 # published methods (scripts/related_work.py, artifacts/rl_acquire/related/runs)
 RELATED = ["dv_shapley", "dv_banzhaf", "dv_datamodels", "rep_facility_sig", "rep_coreset_sig", "iterpert"]
 # derived: greedy over every candidate, from greedy_swap's own starting point (splits with
@@ -84,7 +84,9 @@ LABEL = {"go_facility": "GO facility location (static, blind floor)",
          "ppo_xl_go": "PPO xline, GO features only",
          "ppo_xl_simple": "**simple: linear scores + vanilla PG + terminal reward, trained on the OTHER line**",
          "ppo_xl_noclip": "PPO xline − clip (same sample reuse, unclipped ratio)",
-         "ppo_xl_reinforce_x4": "PPO xline − surrogate, vanilla PG trained 4x longer"}
+         "ppo_xl_reinforce_x4": "PPO xline − surrogate, vanilla PG trained 4x longer",
+         "am_greedy": "Attention Model (Kool et al. 2019), greedy decoding",
+         "am_sample": "Attention Model (Kool et al. 2019), best of 1,280 samples on aux"}
 LABEL.update({v + "_last": LABEL[v].replace("**", "") + ", last iterate (no checkpoint selection)" for v in XL})
 DERIVED_LAST = XL_LAST
 DERIVED = ["greedy_from_swap", "sa_best_oracle", "cem_best_oracle", "dv_best_oracle", "cem_wide_best_oracle"]
@@ -105,6 +107,9 @@ COMPARE = [("pg_tab", ["greedy_aux_all", "greedy_from_swap", "sa", "sa_best_orac
            *[(v, ["ppo_xl_full", "sa_best_oracle", "dv_best_oracle"]) for v in XL[1:]],
            ("ppo_xl_reinforce_x4", ["ppo_xl_reinforce"]),
            ("ppo_xl_terminal_last", ["sa_best_oracle", "dv_best_oracle", "ppo_xl_full", "pg_tab"]),
+           # the published RL-for-CO baseline (2026-12-02): ours minus the Attention Model
+           ("pg_tab", ["am_sample", "am_greedy"]), ("ppo_xl_full", ["am_sample", "am_greedy"]),
+           ("am_sample", ["sa_best_oracle", "dv_best_oracle", "greedy_swap", "am_greedy"]),
            ("ppo_xl_simple", ["pg_tab", "cem_best_oracle", "greedy_swap", "ppo_xl_simple_last"]),
            *[(v + "_last", ["sa_best_oracle", "dv_best_oracle"]) for v in ("ppo_xl_full", "ppo_xl_simple")]]
 
@@ -154,7 +159,7 @@ def main():
     rep_pairs = [(sorted(r["chosen"]) == sorted(orig[k])) for r in raw if r["method"] == "ppo_xl_full"
                  for k in [(r["dataset"], r["split"], r["seed"])] if k in orig]
     repro = f"{sum(rep_pairs)}/{len(rep_pairs)}" if rep_pairs else "n/a"
-    if not set(have) & {"sa", "greedy_swap", "cem", "ppo_peek_xline", "pg_tab_nobase"} | set(RELATED) | set(XL):
+    if not set(have) & {"sa", "greedy_swap", "cem", "ppo_peek_xline", "pg_tab_nobase"} | set(RELATED) | set(XL) | {"am_sample"}:
         print("GATE NOT MET: no optimiser-comparison runs on disk yet (NFS can hide fresh files ~10 min)")
         return 0
 

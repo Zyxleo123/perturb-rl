@@ -1506,6 +1506,12 @@ def main():
                         **{f"rep_{k}": v for k, v in e["rep"].items()}, chosen=e["chosen"],
                         chosen_last=e["chosen_last"], rep_mrr_last=e["rep_last"]["mrr"], **r)
                    for s2, e in extra.items()]
+        elif me == "am":
+            # Kool et al.'s Attention Model, the published RL-for-combinatorial-optimisation
+            # baseline (scripts/rl_am.py); one training run yields both of its decoders
+            import rl_am
+            res = [dict(base, regime="peek", **{f"rep_{k}": v for k, v in r.pop("rep").items()}, **r)
+                   for r in rl_am.train_am(W, dep, seed, a.threads, curve)]
         elif me in SA_TSCALE or me == "greedy_swap":
             r = (greedy_swap(W, dep, seed, curve) if me == "greedy_swap"
                  else anneal(W, dep, seed, curve, tscale=SA_TSCALE[me]))

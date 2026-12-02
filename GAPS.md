@@ -1445,7 +1445,7 @@ on RPE1.** Per split, 15 fresh splits, report MRR:
 | REINFORCE − TMC Data Shapley | +0.0198 (14/15) | +0.0092 (12/15, p 0.005) |
 | REINFORCE − Data Banzhaf | +0.0253 (14/15) | +0.0080 (10/15) |
 | REINFORCE − datamodels | +0.0237 (15/15) | +0.0087 (11/15) |
-| REINFORCE − exemplar facility location on signatures | +0.0300 (14/15) | +0.0185 (15/15) |
+| REINFORCE − exemplar facility location on signatures | +0.0300 (14/15, p 2e-4) | +0.0185 (15/15, p 2e-4) |
 | REINFORCE − IterPert (blind; context) | +0.0567 (15/15) | +0.0405 (15/15) |
 | **amortised PPO** − data valuation, oracle best of 3 (Claim B) | **+0.0173 (15/15, p 1e-4)** ✓ | −0.0046 (4/15, p 0.045) ✗ |
 
@@ -1696,6 +1696,42 @@ sample reuse.** Both diagnostics fire on K562.
   enough updates from a fixed sample budget without diverging.
 - RPE1 points the same way, more weakly: no clip −0.0031 (p 0.13); vanilla PG ×4 +0.0040
   (p 0.013).
+
+### Pre-registration: a published RL baseline, Kool et al.'s Attention Model (written 2026-12-02, before any run)
+
+**Why.** The published comparisons so far are data valuation, exemplar selection and
+IterPert. None of them is a reinforcement-learning method. The standard published RL method
+for combinatorial selection is the Attention Model (Kool, van Hoof & Welling, ICLR 2019).
+`scripts/rl_am.py` implements it and lists which parts are Kool's and which are adapted:
+
+- **Kool's:**
+  - the encoder (3 × 8-head attention layers, d = 128);
+  - the glimpse decoder, with tanh clipping (C = 10) and masking of chosen genes;
+  - REINFORCE with the greedy-rollout baseline (paired t-test update);
+  - Adam at 1e-4, the final model;
+  - greedy decoding and best-of-1,280 sampling at test time.
+- **Adapted:**
+  - Nodes are genes. Each node's input is its signature (PCA fit on the split's visible
+    genes) and its GO embedding.
+  - The aux atlas is encoded too, as non-selectable tokens.
+  - The context is the mean embedding of all nodes plus that of the chosen ones.
+  - Training instances are the split's own peek sub-problems, at near-deployment scale.
+- **Budget:** 20 epochs × 50 iterations × 16 instances, i.e. 16,000 training episodes plus
+  16,000 baseline rollouts. That is more than REINFORCE's 19,200 reward evaluations.
+  Best-of-1,280 sampling picks its set on the aux reward, like every per-split optimiser.
+
+**Runs.** New splits 3304–4704 (set C), where every baseline already exists. Both lines,
+seeds 0–2, one training run per (line, split, seed), yielding `am_greedy` and `am_sample`.
+
+**Claim.** REINFORCE beats `am_sample`, the stronger of the AM's two decoders, on report MRR.
+Bar, per line: per-split paired difference (seeds averaged first), two-sided p < 0.05 **and**
+at least 12/15 splits won.
+
+**Also reported:**
+- `am_sample` and `am_greedy` against the annealing oracle, the data-valuation oracle,
+  greedy + swap and the cross-line PPO.
+- If the AM **beats** REINFORCE on a line, it is the strongest published baseline there, and
+  the poster says so.
 
 
 ---
