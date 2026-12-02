@@ -217,6 +217,12 @@ the random median, per split, on both fresh split sets 1804-3204 and 3304-4704).
 the poster quotes is written to `figures/poster_numbers.json`, recomputed from the per-run
 records, so the poster text never carries a hand-copied figure.
 
+The poster itself is in `poster/`: `poster.tex` (beamerposter, 48x36 in; build with
+`tectonic poster.tex` or Overleaf/pdfLaTeX), the compiled `poster.pdf`, a PNG preview, and
+`poster/figures/`, which holds copies of the files it includes (`poster_fig1/2`, `fig20`,
+`fig21`, `poster_numbers.json`) so the folder compiles on its own. After rerunning
+`./submit.sh posterfigs`, copy the new files from `$PJ_FIGURES` into `poster/figures/`.
+
 ### Two traps worth knowing about
 
 **`PertData.load()` unpickles a 3.7 GB cell-graph cache unconditionally**

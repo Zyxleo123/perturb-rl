@@ -1,0 +1,278 @@
+% 10-703 poster -- ICML-style landscape, 48 x 36 in (121.92 x 91.44 cm).
+% Build:  tectonic poster.tex     (or upload the folder to Overleaf, compiler pdfLaTeX)
+% Every number here comes from the analysis repo's artifacts:
+%   figures/poster_numbers.json  (split-level paired tests, sets B = splits 1804-3204, C = 3304-4704)
+%   GAPS.md                      (Norman ladder, headroom, blind regime, sim-to-real)
+\documentclass[final]{beamer}
+\usepackage[size=custom,width=121.92,height=91.44,scale=1.24]{beamerposter}
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{graphicx,booktabs,tikz,xcolor,amsmath,array,ragged2e}
+\usetikzlibrary{arrows.meta,positioning,calc,shapes.misc}
+
+% ------------------------------------------------------------------ look
+\definecolor{accent}{HTML}{B2182B}   % same red as the figures
+\definecolor{accblue}{HTML}{2166AC}
+\definecolor{ink}{HTML}{111111}
+\definecolor{soft}{HTML}{F7ECEC}      % pale accent tint
+\definecolor{rule}{HTML}{BBBBBB}
+\setbeamercolor{normal text}{fg=ink,bg=white}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{tint}{fg=ink,bg=soft}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize items}{\color{accent}\raisebox{0.12em}{\scalebox{0.8}{$\blacktriangleright$}}}
+\setbeamertemplate{itemize subitem}{\color{ink!60}--}
+\setlength{\leftmargini}{1.1em}
+
+% block = bold accent heading + hairline, no boxes (clean, journal-like)
+\setbeamertemplate{block begin}{%
+  \vspace{0.7em}{\usebeamerfont{block title}\Large\bfseries\color{accent}\insertblocktitle\par}%
+  \vspace{0.15em}{\color{accent}\rule{\linewidth}{2.5pt}}\par\vspace{0.45em}\justifying}
+\setbeamertemplate{block end}{\par\vspace{0.2em}}
+
+\newcommand{\hl}[1]{{\color{accent}\bfseries #1}}
+\newcommand{\pass}{\textcolor{accent}{\textbf{\checkmark}}}
+\newcommand{\figcap}[1]{{\small\color{ink!75}#1\par}}
+\newcommand{\gene}[1]{\textit{#1}}
+
+\newlength{\sepw}\setlength{\sepw}{0.022\paperwidth}
+\newlength{\colw}\setlength{\colw}{0.2945\paperwidth}
+
+\begin{document}
+\begin{frame}[t]
+% ================================================================== header
+\vspace{1.0cm}
+\noindent\makebox[\linewidth][c]{\begin{beamercolorbox}[wd=\paperwidth,sep=0pt]{}
+\hspace{\sepw}%
+\begin{minipage}[c]{0.74\paperwidth}
+  {\fontsize{92}{100}\selectfont\bfseries Which genes should we measure?\par}
+  \vspace{0.25em}
+  {\fontsize{60}{70}\selectfont Reinforcement learning for budgeted Perturb-seq acquisition\par}
+  \vspace{0.6em}
+  {\LARGE Yixi Zhao \quad{\color{ink!60}$\cdot$}\quad Carnegie Mellon University\par}
+\end{minipage}%
+\hfill
+\begin{minipage}[c]{0.2\paperwidth}\raggedleft
+  {\Large\color{ink!70} 10-703 Deep Reinforcement Learning\\ Fall 2026 poster session\par}
+\end{minipage}\hspace{\sepw}
+\end{beamercolorbox}}
+\vspace{0.5em}
+\noindent\makebox[\linewidth][c]{\color{accent}\rule{\paperwidth}{8pt}}
+
+% ================================================================== body
+\vspace{-0.3em}
+\begin{columns}[t,totalwidth=\paperwidth]
+\hspace{\sepw}
+% ------------------------------------------------------------------ column 1
+\begin{column}{\colw}
+
+\begin{beamercolorbox}[wd=\linewidth,sep=0.7em]{tint}
+{\Large\bfseries\color{accent} In one sentence\par}\vspace{0.3em}
+A new cell line's perturbation effects are predicted from the genes measured so far,
+so \textbf{choosing those genes is a sequential decision problem}. Policy-gradient RL over
+\emph{sets} of genes picks better atlases than greedy, simulated annealing and published
+data-valuation methods, on splits never used for development.
+\end{beamercolorbox}
+
+\begin{block}{1\quad Motivation: the reward was the bottleneck}
+We planned to fine-tune a perturbation designer with RL, using the GEARS model as the reward.
+First we measured whether that reward can tell candidates apart.
+
+\vspace{0.4em}
+\includegraphics[width=\linewidth]{figures/poster_fig1_motivation.pdf}
+\figcap{\textbf{a}\enspace Top-1 identification among 230 Norman perturbations.
+\textbf{b}\enspace What is unseen. Seen perturbations are a lookup and unseen pairs are
+additive; only an \textbf{unseen gene} leaves headroom.}
+\vspace{0.3em}
+\begin{itemize}
+\item An unseen gene is predicted \textbf{from the measured genes}, so which genes are
+  measured decides how well every other gene can be identified.
+\end{itemize}
+\end{block}
+
+\begin{block}{2\quad Acquisition as a Markov decision process}
+\centering
+\begin{tikzpicture}[
+  box/.style={draw=ink!70,line width=2pt,rounded corners=10pt,align=center,
+              minimum height=3.6cm,text width=9.6cm,font=\normalsize,fill=white,execute at begin node={\hyphenpenalty10000\relax}},
+  hot/.style={box,draw=accent,fill=soft},
+  arr/.style={-{Stealth[length=16pt,width=14pt]},line width=3pt,color=ink!70}]
+  \node[box] (cand) {\textbf{437 candidates}\\[0.2em]no gene measured yet};
+  \node[hot,right=2.4cm of cand] (pol) {\textbf{policy} $\pi_\theta$\\[0.2em]picks 25 genes};
+  \node[box,right=2.4cm of pol] (meas) {\textbf{measure} them\\[0.2em]signatures $\Delta_g$ revealed};
+  \node[box,below=2.0cm of meas] (atlas) {\textbf{atlas} $S$\\[0.2em]100 measured genes};
+  \node[box,below=2.0cm of pol] (pred) {\textbf{GO-kNN} predicts\\[0.2em]the unmeasured genes};
+  \node[hot,below=2.0cm of cand] (rew) {\textbf{reward} $R(S)$\\[0.2em]identify held-out\\genes};
+  \draw[arr] (cand) -- (pol);
+  \draw[arr] (pol) -- (meas);
+  \draw[arr] (meas.north) to[out=150,in=30] node[above,font=\normalsize]{$\times4$ rounds} (pol.north);
+  \draw[arr] (meas) -- (atlas);
+  \draw[arr] (atlas) -- (pred);
+  \draw[arr] (pred) -- (rew);
+  \draw[arr,color=accent,dashed] (rew.north east) -- node[sloped,above,font=\small,text=accent]{update} (pol.south west);
+\end{tikzpicture}
+\vspace{0.5em}
+\justifying
+\begin{itemize}
+\item \textbf{State} genes measured so far;\; \textbf{action} add a gene;\; \textbf{reward} at
+  the end of the episode:
+  \[
+    R(S)=\frac{1}{|T|}\sum_{t\in T}\frac{1}{\operatorname{rank}_t(S)},
+  \]
+  the mean reciprocal rank of each held-out gene $t$ when its measured effect is matched
+  against predictions built from $S$.
+\item Combinatorial, noisy, non-differentiable and \textbf{not submodular}: a new gene can push a
+  better neighbour out of a target's top 10.
+\item Genes split three ways: \emph{candidates}, \emph{reward genes} (training) and
+  \emph{report genes} (scoring only). Replogle K562 and RPE1 CRISPRi screens.
+\item \textbf{Peek}: candidate signatures are visible, as greedy assumes.
+  \textbf{Blind}: hidden until measured.
+\end{itemize}
+\end{block}
+
+\end{column}
+\hspace{\sepw}
+% ------------------------------------------------------------------ column 2
+\begin{column}{\colw}
+
+\begin{block}{3\quad Methods}
+\textbf{REINFORCE over sets.}\; One logit $\theta_g$ per gene; a set is sampled without
+replacement (Plackett--Luce):
+\[
+  \pi_\theta(S)=\prod_{k=1}^{100}\frac{e^{\theta_{g_k}}}{\sum_{g\notin\{g_1..g_{k-1}\}}e^{\theta_g}},
+  \qquad
+  \nabla J=\mathbb{E}\big[(R(S)-b)\,\nabla\log\pi_\theta(S)\big],
+\]
+with a leave-one-out baseline $b$ over 32 rollouts; 600 updates = 19.2k reward evaluations.
+
+\vspace{0.4em}
+\textbf{PPO, trained on the other cell line.}\; An MLP scores each gene from its own signature,
+its GO and signature neighbourhood, and its overlap with genes already chosen.
+Group-relative advantage $\hat A=(R-\bar R)/\sigma_R$, clipped surrogate. Deployed
+\textbf{zero-shot}: no reward evaluations on the target line.
+
+\vspace{0.4em}
+\textbf{Baselines,} same reward and at least the same budget: greedy (40k evaluations);
+greedy + swap local search; simulated annealing; cross-entropy method (CEM, same set
+distribution, no gradient); data valuation (TMC Data Shapley, Data Banzhaf, datamodels);
+IterPert, the published method for this screen.
+{\small $^\dagger$\,Best of 3 settings \emph{per split, chosen on the report genes}. This
+can only favour the baseline.}
+\end{block}
+
+\begin{block}{4\quad Results on held-out splits}
+\includegraphics[width=\linewidth]{figures/poster_fig2_heldout.pdf}
+\figcap{Report-gene MRR $\div$ the median of 100 random atlases, peek regime. Small dots:
+15 fresh splits (3 seeds averaged); large dots: mean with 95\% CI.}
+
+\vspace{0.5em}
+\textbf{Pre-registered protocol.} Methods were developed on other splits, then re-run
+unchanged on fresh ones. A comparison \emph{passes} if p\,<\,0.05 (paired over splits)
+\textbf{and} at least 12 of 15 splits are won.
+
+\vspace{0.4em}
+\centering
+{\normalsize
+\setlength{\tabcolsep}{11pt}
+\begin{tabular}{@{}l cc @{\hspace{1.6em}} cc@{}}
+\toprule
+& \multicolumn{2}{c}{\textbf{K562}} & \multicolumn{2}{c}{\textbf{RPE1}}\\
+\textbf{REINFORCE vs.} & set B & set C & set B & set C\\
+\midrule
+greedy                  & 11/15        & 14/15 \pass & 14/15 \pass & 15/15 \pass\\
+greedy + swap search    & 11/15        & 13/15 \pass & 14/15 \pass & 15/15 \pass\\
+simulated annealing$^\dagger$ & 12/15 \pass & 11/15   & 14/15 \pass & 14/15 \pass\\
+data valuation$^\dagger$& 14/15 \pass  & 14/15 \pass & \phantom{0}9/15 & 11/15\\
+CEM$^\dagger$           & 11/15        & --          & \phantom{0}9/15 & --\\
+IterPert (blind)        & 15/15 \pass  & --          & 15/15 \pass & --\\
+\bottomrule
+\end{tabular}\par}
+\vspace{0.2em}
+\figcap{\centering Splits won; \pass\,= passes the bar. Set B = splits 1804--3204, set C = 3304--4704
+(CEM and IterPert ran on set B only).}
+\justifying
+\begin{itemize}
+\item On the reward it optimises, REINFORCE beats \textbf{every} optimiser on
+  \textbf{15/15 splits}, both lines, both sets.
+\item \textbf{Zero-shot PPO} beats greedy and greedy + swap in all 8 (line, set) cells and
+  data valuation on K562 (15/15, 13/15), with no target-line reward.
+\end{itemize}
+\end{block}
+
+\vspace{1.2em}
+{\scriptsize\color{ink!70}\justifying
+Roohani et al., GEARS, \emph{Nat.\ Biotech.} 2024;\;
+Replogle et al., \emph{Cell} 2022;\;
+Norman et al., \emph{Science} 2019;\;
+Huang et al., IterPert, RECOMB 2024;\;
+Williams, \emph{Mach.\ Learn.} 1992;\;
+Schulman et al., PPO, 2017;\;
+Shao et al., GRPO, 2024;\;
+Ghorbani \& Zou, Data Shapley, ICML 2019;\;
+Wang \& Jia, Data Banzhaf, AISTATS 2023;\;
+Ilyas et al., Datamodels, ICML 2022;\;
+Nemhauser et al., \emph{Math.\ Prog.} 1978.\par}
+
+\end{column}
+\hspace{\sepw}
+% ------------------------------------------------------------------ column 3
+\begin{column}{\colw}
+
+\begin{block}{5\quad Why greedy falls short: a noisy reward}
+\includegraphics[width=\linewidth]{figures/fig21_greedy_noise.pdf}
+\figcap{One greedy run on K562. \textbf{a}\enspace Each candidate's gain on the scored genes vs.\
+on held-out genes. \textbf{b}\enspace Their correlation at every step (median
+$r=0.16$). \textbf{c}\enspace Greedy's picks are spread evenly over the held-out deciles.
+REINFORCE instead scores whole sets, averaged over 32 rollouts.}
+\end{block}
+
+\begin{block}{6\quad What the policy learns: one gene, rescued}
+{\centering\includegraphics[width=0.92\linewidth,trim=0 122 0 0,clip]{figures/fig20_rescue_anatomy.pdf}\par}
+\figcap{The 10 GO neighbours used to predict the never-measured V-ATPase subunit
+\gene{ATP6V0C}, colour = true signature similarity. REINFORCE measures
+\gene{ATP6V1B2} (same complex) in all 3 seeds; \gene{ATP6V0C} moves from rank 20 to rank 1.}
+\end{block}
+
+\begin{block}{7\quad Ablations and limits}
+{\normalsize
+\setlength{\tabcolsep}{9pt}
+\begin{tabular}{@{}l r r@{}}
+\toprule
+set B, $\times$ random & K562 & RPE1\\
+\midrule
+REINFORCE & \hl{1.35} & \hl{1.56}\\
+\quad without leave-one-out baseline & 1.16 & 1.29\\
+PPO, other line & \hl{1.36} & \hl{1.47}\\
+\quad linear scorer instead of MLP & 1.26 & 1.39\\
+\quad without own-signature features & 1.20 & 1.30\\
+\quad 1 gradient step per batch (vanilla PG) & 1.20 & 1.38\\
+\bottomrule
+\end{tabular}}
+\vspace{0.3em}
+\begin{itemize}
+\item \textbf{Variance reduction is essential}; the gradient is not: CEM on the same set
+  distribution ties REINFORCE. Searching a \emph{distribution over sets} is what wins.
+\item \textbf{RPE1 plateau:} adding 128 reward genes moves REINFORCE by +0.0007 MRR, so
+  the limit is the predictor, not reward noise.
+\item \textbf{Blind regime} (signatures hidden): no policy beats static GO facility location
+  (72 runs). With the other line as simulator, RL wins on the genes it covers but ties overall.
+\item \textbf{Rigour:} 3 of 3 development-split wins over the blind floor reversed on
+  fresh splits; only fresh-split results are shown.
+\end{itemize}
+\end{block}
+
+\begin{beamercolorbox}[wd=\linewidth,sep=0.7em]{tint}
+{\Large\bfseries\color{accent} Takeaways\par}\vspace{0.2em}
+\begin{itemize}
+\item In this task \textbf{measurement carries the value}: seeing candidates is worth
+  1.35--1.59$\times$ random, prior knowledge alone 1.23--1.30$\times$.
+\item Policy-gradient search over sets is a better optimiser of this non-submodular objective
+  than greedy, annealing or data valuation, and a policy trained on one cell line transfers.
+\end{itemize}
+\end{beamercolorbox}
+
+\end{column}
+\hspace{\sepw}
+\end{columns}
+\end{frame}
+\end{document}
