@@ -1029,7 +1029,8 @@ PPO_XL = {
 assert _PEEK_NAMES == feature_names("peek")
 
 
-def train_pg_tab(W, dep, seed, boot, curve_path, rep_fn=None, baseline=True, ent_c=0.0, reward=None):
+def train_pg_tab(W, dep, seed, boot, curve_path, rep_fn=None, baseline=True, ent_c=0.0, reward=None,
+                 return_theta=False):
     """REINFORCE, leave-one-out baseline, Adam, on Plackett-Luce logits theta.
 
     log PL(a_1..a_B) = sum_t theta_{a_t} - log Z_t, Z_t = sum over still-available.
@@ -1092,9 +1093,12 @@ def train_pg_tab(W, dep, seed, boot, curve_path, rep_fn=None, baseline=True, ent
             log(f"  it={it:4d} sample R={R.mean():.4f} mode own={row['mode_own_reward']:.4f} "
                 f"rep mrr={r['mrr']:.4f}")
     mode = act[np.argsort(-theta)[:B]]
-    return {"chosen": [int(x) for x in mode], "rep": rep_fn(mode), "own_reward": rs_full.mrr(mode),
-            "boot": bool(boot), "baseline": bool(baseline), "ent_c": ent_c,
-            "reward": "aux" if reward is None else type(reward).__name__}
+    out = {"chosen": [int(x) for x in mode], "rep": rep_fn(mode), "own_reward": rs_full.mrr(mode),
+           "boot": bool(boot), "baseline": bool(baseline), "ent_c": ent_c,
+           "reward": "aux" if reward is None else type(reward).__name__}
+    if return_theta:          # scripts/table_transfer.py: the learned per-gene scores, aligned to act
+        out["theta"] = theta.copy()
+    return out
 
 
 # ==================================================================== classical optimisers
@@ -1512,6 +1516,12 @@ def main():
             import rl_am
             res = [dict(base, regime="peek", **{f"rep_{k}": v for k, v in r.pop("rep").items()}, **r)
                    for r in rl_am.train_am(W, dep, seed, a.threads, curve)]
+        elif me == "bachman":
+            # Bachman, Sordoni & Trischler (ICML 2017), the published RL-for-active-learning
+            # baseline (scripts/rl_bachman.py); one training run yields both decoders
+            import rl_bachman
+            res = [dict(base, regime="peek", **{f"rep_{k}": v for k, v in r.pop("rep").items()}, **r)
+                   for r in rl_bachman.train_bachman(W, dep, seed, a.threads, curve)]
         elif me in SA_TSCALE or me == "greedy_swap":
             r = (greedy_swap(W, dep, seed, curve) if me == "greedy_swap"
                  else anneal(W, dep, seed, curve, tscale=SA_TSCALE[me]))

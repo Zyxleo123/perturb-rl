@@ -27,6 +27,12 @@
 #   ./submit.sh storyfigs            # redraw fig18-fig21 from artifacts/story/ only (cheap)
 #   ./submit.sh paperfigs            # re-render fig13/15/16/17 in the fig18-21 journal style (cheap)
 #   ./submit.sh posterfigs           # poster figures at printed size + poster_numbers.json (cheap)
+#   ./submit.sh tabxfer              # does a per-gene policy transfer? train tables (set B) -> deploy on set C + opt report
+#                                    (PJ_TX_AFTER=<jobid> also waits for that job, e.g. a running opt report)
+#   ./submit.sh posterpdf            # compile poster/poster.tex + preview png (cheap)
+#   ./submit.sh heldout              # held-out prediction error of every saved set + cosine panels (jobs 77-79, CPU)
+#   ./submit.sh heldout_report       # redo only the tests/tables from the saved rows
+#   ./submit.sh poster               # posterfigs, then posterpdf
 #   ./submit.sh repr                 # the whole representation-anatomy chain: probe -> pred -> sel -> {curve, calib, gram} -> figs
 #   ./submit.sh reprprobe            # why the unseen-gene predictor fails: class ceiling / GO ordering / geometry
 #   ./submit.sh reprpred             # swap the predictor's gene representation: priors vs GO vs learned
@@ -45,6 +51,10 @@
 #   ./submit.sh src                  # extra simulator sources (genome-wide K562, 10 LINCS lines) -> caches + probe
 #   PJ_SIM_SOURCE=k562gw PJ_RLA_DATASETS=replogle_rpe1_essential ./submit.sh sim   # sim-to-real with that source -> rl_acquire/sim__k562gw/
 #   ./submit.sh sim_readout          # readout gene names behind the caches, verified (needed by the _timp simulator)
+#   ./submit.sh search_probe         # closed-loop blind phenotype search: is feedback worth anything? (headroom probe)
+#   PJ_SR_NVIS=25 PJ_SR_ITERS=120 PJ_RLA_SEEDS='0 1' ./submit.sh search_fast   # probe + runs + report in ONE debug job (fast reading)
+#   ./submit.sh search_report        # search tables from saved probe rows + runs (cheap)
+#   ./submit.sh search_train         # PPO acquisition policy for that search (PJ_SR_NVIS=50 = cold-start pilot)
 #   FETCH_PDG_CHEMICAL=1 ./submit.sh # also pull the 37 GB chemical tarball
 set -euo pipefail
 
@@ -79,7 +89,10 @@ for v in PJ_REPR_KNN PJ_RLA_DATASETS PJ_RLA_SPLITS PJ_RLA_METHODS PJ_RLA_SEEDS P
          PJ_RLA_PG_ITERS PJ_RLA_CRITIC_UNIV PJ_RLA_CRITIC_EPOCHS \
          PJ_REL_METHODS PJ_REL_SEEDS PJ_REL_PER_TASK PJ_REL_MAXPAR PJ_REL_NEVAL PJ_REL_SMOKE PJ_REL_FORCE \
          PJ_STORY_FORCE PJ_SIM_METHODS PJ_SIM_POPS PJ_SIM_PER_TASK PJ_SIM_MAXPAR PJ_SIM_FORCE \
-         PJ_SIM_REPORT_SPLITS PJ_SIM_REPORT_TAG PJ_SIM_SOURCE PJ_SRC_FORCE; do
+         PJ_SIM_REPORT_SPLITS PJ_SIM_REPORT_TAG PJ_SIM_SOURCE PJ_SRC_FORCE \
+         PJ_XF_METHODS PJ_XF_PER_TASK PJ_XF_MAXPAR PJ_XF_FORCE PJ_XF_SOURCE PJ_XF_REPORT_SPLITS PJ_XF_REPORT_TAG \
+         PJ_TX_SRC_SPLITS PJ_TX_TGT_SPLITS PJ_TX_SEEDS PJ_TX_FORCE \
+         PJ_SR_SPLITS PJ_SR_METHODS PJ_SR_ROUNDS PJ_SR_ITERS PJ_SR_ETA PJ_SR_NVIS PJ_SR_PER_TASK PJ_SR_MAXPAR PJ_SR_FORCE PJ_SR_HIT PJ_SR_REPORT_SPLITS PJ_SR_SKIP_PROBE; do
   if [ -n "${!v:-}" ]; then printf "export %s='%s'\n" "$v" "${!v}" >> "$ENVFILE"; fi
 done
 
@@ -284,6 +297,28 @@ if [ "$STAGE" = "posterfigs" ]; then
   printf '  %-10s %s\n' posterfigs "${ID[posterfigs]}"
 fi
 
+if [ "$STAGE" = "posterpdf" ]; then
+  ID[posterpdf]=$(sub "$J/50_poster_pdf.sbatch")
+  printf '  %-10s %s\n' posterpdf "${ID[posterpdf]}"
+fi
+
+if [ "$STAGE" = "poster" ]; then
+  # Redraw the poster figures, copy them into poster/figures, then compile the poster.
+  ID[posterfigs]=$(sub "$J/49_poster_figs.sbatch")
+  ID[posterpdf]=$(sub "$J/50_poster_pdf.sbatch" "--dependency=afterok:${ID[posterfigs]}")
+  printf '  %-10s %s\n' posterfigs "${ID[posterfigs]}" posterpdf "${ID[posterpdf]}"
+fi
+
+if [ "$STAGE" = "tabxfer" ]; then
+  # Per-gene REINFORCE tables trained on set B, deployed by gene name on set C (same line and
+  # other line), then the set-C opt report. afterany: the deploy job gates on every table.
+  # array size from the SAME defaults and overrides the jobs will see (as rla_grid does)
+  NS=$( ( set +u; . "$PJ_HOME/env/common.sh" >/dev/null; . "$ENVFILE"; echo $(( 2 * $(wc -w <<<"$PJ_TX_SRC_SPLITS") )) ) )
+  ID[tabtrain]=$(sub "$J/67_tab_train.sbatch" "--array=0-$((NS - 1))%10")
+  ID[tabdeploy]=$(sub "$J/68_tab_deploy.sbatch" "--dependency=afterany:${ID[tabtrain]}${PJ_TX_AFTER:+:$PJ_TX_AFTER}")
+  printf '  %-10s %s\n' tabtrain "${ID[tabtrain]} (${NS} tasks)" tabdeploy "${ID[tabdeploy]}"
+fi
+
 if [ "$STAGE" = "repr" ]; then
   # The whole representation-anatomy chain, in order. Each stage gates on the artifact
   # the previous one writes and exits 0 if it is missing, so a failure reports the gap
@@ -416,9 +451,72 @@ if [ "$STAGE" = "sim_report" ]; then
   printf '  %-10s %s\n' simreport "${ID[simreport]}"
 fi
 
+# Cross-line features (scripts/rl_xfeat.py): probe (floors, feature transfer, zero-shot
+# peek policies) and the training array are independent siblings.
+xf_grid() {  # -> "<n_train_tasks> <maxpar> <n_probe>"
+  ( set +u
+    # shellcheck disable=SC1091
+    . "$PJ_HOME/env/common.sh"
+    # shellcheck disable=SC1090
+    . "$ENVFILE"
+    nd=$(wc -w <<<"$PJ_RLA_DATASETS"); ns=$(wc -w <<<"$PJ_RLA_SPLITS")
+    nm=$(wc -w <<<"$PJ_XF_METHODS"); nz=$(wc -w <<<"$PJ_RLA_SEEDS")
+    n=$((nd * ns * nm * nz)); per=$PJ_XF_PER_TASK
+    echo "$(((n + per - 1) / per)) $PJ_XF_MAXPAR $((nd * ns))" )
+}
+if [ "$STAGE" = "xf" ] || [ "$STAGE" = "xf_probe" ] || [ "$STAGE" = "xf_runs" ]; then
+  read -r NT MAXPAR NP < <(xf_grid)
+  if [ "$STAGE" != "xf_runs" ]; then ID[xfprobe]=$(sub "$J/70_xf_probe.sbatch" "--array=0-$((NP - 1))"); fi
+  if [ "$STAGE" != "xf_probe" ]; then ID[xftrain]=$(sub "$J/71_xf_train.sbatch" "--array=0-$((NT - 1))%${MAXPAR}"); fi
+  printf '  %-10s %s\n' xfprobe "${ID[xfprobe]:-<not submitted>} (${NP} tasks)" xftrain "${ID[xftrain]:-<not submitted>} (${NT} tasks)"
+fi
+
+if [ "$STAGE" = "xf_report" ]; then
+  ID[xfreport]=$(sub "$J/72_xf_report.sbatch")
+  printf '  %-10s %s\n' xfreport "${ID[xfreport]}"
+fi
+
+# Closed-loop phenotype search (scripts/rl_search.py): headroom probe, one task per (dataset, split).
+if [ "$STAGE" = "search_probe" ]; then
+  NP=$( ( set +u; . "$PJ_HOME/env/common.sh"; . "$ENVFILE"; echo $(( $(wc -w <<<"$PJ_RLA_DATASETS") * $(wc -w <<<"$PJ_SR_SPLITS") )) ) )
+  ID[srprobe]=$(sub "$J/73_search_probe.sbatch" "--array=0-$((NP - 1))")
+  printf '  %-10s %s\n' srprobe "${ID[srprobe]} (${NP} tasks)"
+fi
+if [ "$STAGE" = "search_fast" ]; then
+  ID[srfast]=$(sub "$J/76_search_fast.sbatch")
+  printf '  %-10s %s\n' srfast "${ID[srfast]}"
+fi
+if [ "$STAGE" = "search_report" ]; then
+  ID[srreport]=$(sub "$J/75_search_report.sbatch")
+  printf '  %-10s %s\n' srreport "${ID[srreport]}"
+fi
+if [ "$STAGE" = "search_train" ]; then
+  read -r NT MAXPAR < <( ( set +u; . "$PJ_HOME/env/common.sh"; . "$ENVFILE"
+    n=$(( $(wc -w <<<"$PJ_RLA_DATASETS") * $(wc -w <<<"$PJ_SR_SPLITS") * $(wc -w <<<"$PJ_SR_METHODS") * $(wc -w <<<"$PJ_RLA_SEEDS") ))
+    echo "$(( (n + PJ_SR_PER_TASK - 1) / PJ_SR_PER_TASK )) $PJ_SR_MAXPAR" ) )
+  ID[srtrain]=$(sub "$J/74_search_train.sbatch" "--array=0-$((NT - 1))%${MAXPAR}")
+  printf '  %-10s %s\n' srtrain "${ID[srtrain]} (${NT} tasks)"
+fi
+
 if [ "$STAGE" = "genfigs" ]; then
   ID[genfig]=$(sub "$J/33_generalization_figures.sbatch")
   printf '  %-10s %s\n' genfig "${ID[genfig]}"
+fi
+
+# Held-out prediction error of every saved chosen set (scripts/heldout_error.py; GAPS.md 2026-12-03).
+if [ "$STAGE" = "heldout" ]; then
+  ID[hescore]=$(sub "$J/77_he_score.sbatch")
+  ID[hereport]=$(sub "$J/78_he_report.sbatch" "--dependency=afterok:${ID[hescore]}")
+  ID[hefigs]=$(sub "$J/79_he_figs.sbatch" "--dependency=afterok:${ID[hereport]}")
+  printf '  %-10s %s\n' hescore "${ID[hescore]}" hereport "${ID[hereport]}" hefigs "${ID[hefigs]}"
+fi
+if [ "$STAGE" = "heldout_figs" ]; then
+  ID[hefigs]=$(sub "$J/79_he_figs.sbatch")
+  printf '  %-10s %s\n' hefigs "${ID[hefigs]}"
+fi
+if [ "$STAGE" = "heldout_report" ]; then
+  ID[hereport]=$(sub "$J/78_he_report.sbatch")
+  printf '  %-10s %s\n' hereport "${ID[hereport]}"
 fi
 
 if [ "$STAGE" = "figures" ]; then

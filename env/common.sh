@@ -89,6 +89,22 @@ state|https://github.com/ArcInstitute/state|main}"
 : "${PJ_RLA_FORCE:=}"      # 1 = redo tasks whose result file already exists
 export PJ_RLA_DATASETS PJ_RLA_SPLITS PJ_RLA_METHODS PJ_RLA_SEEDS PJ_RLA_PER_TASK PJ_RLA_MAXPAR PJ_RLA_SMOKE PJ_RLA_FORCE
 
+# ---------------------------------------------------------------- per-gene table transfer (jobs 67-68)
+# scripts/table_transfer.py: REINFORCE's per-gene scores trained on the source splits (set B),
+# deployed by gene name on the target splits (set C), same line and other line.
+: "${PJ_TX_SRC_SPLITS:=1804 1904 2004 2104 2204 2304 2404 2504 2604 2704 2804 2904 3004 3104 3204}"
+: "${PJ_TX_TGT_SPLITS:=3304 3404 3504 3604 3704 3804 3904 4004 4104 4204 4304 4404 4504 4604 4704}"
+: "${PJ_TX_SEEDS:=0 1 2}"
+: "${PJ_TX_FORCE:=}"
+export PJ_TX_SRC_SPLITS PJ_TX_TGT_SPLITS PJ_TX_SEEDS PJ_TX_FORCE
+
+# ---------------------------------------------------------------- held-out prediction error (jobs 77-78)
+# scripts/heldout_error.py: every saved chosen set re-scored by GO-kNN prediction error on the
+# held-out genes (GAPS.md pre-registration 2026-12-03). Split sets: B = 1804-3204,
+# C = 3304-4704, dev = 4/104/204 (the only splits with blind runs).
+: "${PJ_HE_SETS:=B C dev}"
+export PJ_HE_SETS
+
 # ---------------------------------------------------------------- sim-to-real acquisition (jobs 60-62)
 # scripts/rl_sim.py: the peek RL methods trained inside the OTHER cell line's screen on
 # the deployment candidates, deployed in this line. Datasets, splits and seeds are the
@@ -109,6 +125,34 @@ export PJ_RLA_DATASETS PJ_RLA_SPLITS PJ_RLA_METHODS PJ_RLA_SEEDS PJ_RLA_PER_TASK
 # and every output then goes to rl_acquire/sim__<name>/ so the original tables never mix.
 : "${PJ_SIM_SOURCE:=}"
 export PJ_SIM_METHODS PJ_SIM_POPS PJ_SIM_PER_TASK PJ_SIM_MAXPAR PJ_SIM_FORCE PJ_SIM_SOURCE
+
+# ---------------------------------------------------------------- cross-line features (jobs 70-71)
+# scripts/rl_xfeat.py: the blind PPO trained on the target's own atlas, with per-gene
+# features of each candidate computed in the other line's screen. Datasets, splits and
+# seeds are the RL grid's own (PJ_RLA_*). PJ_XF_SOURCE swaps the other line for a
+# src_cache.py screen (k562gw, RPE1 target only); outputs go to rl_acquire/xfeat__<name>/.
+: "${PJ_XF_METHODS:=xf_ppo xf_ppo_noS}"
+: "${PJ_XF_PER_TASK:=12}"
+: "${PJ_XF_MAXPAR:=10}"
+: "${PJ_XF_FORCE:=}"
+: "${PJ_XF_SOURCE:=}"
+: "${PJ_XF_REPORT_SPLITS:=}"
+: "${PJ_XF_REPORT_TAG:=all}"
+export PJ_XF_METHODS PJ_XF_PER_TASK PJ_XF_MAXPAR PJ_XF_FORCE PJ_XF_SOURCE PJ_XF_REPORT_SPLITS PJ_XF_REPORT_TAG
+
+# ---------------------------------------------------------------- closed-loop search (jobs 73+)
+# scripts/rl_search.py: blind phenotype search -- find knockdowns reproducing a held-out
+# report gene's state, measuring in rounds. Datasets are the RL grid's (PJ_RLA_DATASETS).
+: "${PJ_SR_SPLITS:=4 104 204}"
+: "${PJ_SR_METHODS:=metabo_xl metabo_both_xl metabo_full_xl}"
+: "${PJ_SR_ROUNDS:=6}"          # budget 30 measured in this many rounds
+: "${PJ_SR_ITERS:=}"            # empty = rl_search_train.py's default
+: "${PJ_SR_ETA:=}"              # GP noise ratio of the policy's GP features; empty = default
+: "${PJ_SR_NVIS:=}"             # cold-start pilot size; empty = the whole aux atlas is visible
+: "${PJ_SR_PER_TASK:=6}"
+: "${PJ_SR_MAXPAR:=10}"
+: "${PJ_SR_FORCE:=}"
+export PJ_SR_SPLITS PJ_SR_METHODS PJ_SR_ROUNDS PJ_SR_ITERS PJ_SR_ETA PJ_SR_NVIS PJ_SR_PER_TASK PJ_SR_MAXPAR PJ_SR_FORCE
 
 # ---------------------------------------------------------------- related work (jobs 14, 44-45)
 # Published acquisition methods re-run on the RL task's exact splits, predictor and

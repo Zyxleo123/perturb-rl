@@ -1733,6 +1733,300 @@ at least 12/15 splits won.
 - If the AM **beats** REINFORCE on a line, it is the strongest published baseline there, and
   the poster says so.
 
+### Pre-registration: a published RL *active-learning* method, Bachman et al. 2017 (written 2026-12-02, before any run)
+
+**Why.** The Attention Model is RL for combinatorial optimisation. The objection it leaves open:
+our policy is "standard RL-based acquisition", and a published RL acquisition method might be
+better. The closest one to this task is Bachman, Sordoni & Trischler, *Learning Algorithms for
+Active Learning* (ICML 2017). It learns, by actor-critic, which item to query next, given what
+has been queried. `scripts/rl_bachman.py` implements it and lists which parts are theirs,
+which are adapted, and which the paper leaves unstated.
+
+- **Theirs:**
+  - the context-sensitive bidirectional-LSTM encoder;
+  - the selection module exactly as written: controller-item features `x'' ⊙ W_b h`, six
+    item-item cosine features (max/mean/min to the labelled and to the unlabelled items), a
+    sigmoid gate on the controller state, a linear logit, softmax over unchosen items;
+  - the layer-normalised LSTM controller, which reads [item, label] after each pick;
+  - the Eq. 3 reward: dense (prediction on the still-unlabelled support items) plus terminal
+    (prediction on held-out items);
+  - actor-critic with GAE, Adam.
+- **Adapted:**
+  - Items are genes. The item input is the AM's (signature PCA + GO embedding). The label read
+    is the gene's signature.
+  - The visible atlas passes through the encoder as non-selectable tokens, as in the AM.
+  - The predictor is GO-kNN, **fixed**. Their predictors are learned jointly; ours is the
+    project's, so only the selection policy and its encoders are trained.
+  - The dense reward is MRR on the unchosen candidates, paid at the 4 round boundaries rather
+    than after every pick. The terminal reward is MRR on the sub-problem's hidden reward genes.
+  - Training episodes are the split's own peek sub-problems, as for the AM.
+- **Unstated by the paper, fixed here before any run:**
+  - d = 128; Adam 1e-4; 16 episodes × 1,000 updates = 16,000 episodes (the AM's count);
+  - γ = 1, λ = 0.95, no entropy bonus, advantages normalised per update;
+  - the final model;
+  - greedy decoding and best-of-1,280 sampling on the aux reward (the AM's two decoders).
+  - Their oracle-imitation speed-up is named but not specified, so it is not used.
+
+**Runs.** The same splits as the AM, 3304–4704 (set C), where every baseline already exists.
+No setting was tuned on them: the only run before this one is a code-path smoke on split 4.
+Both lines, seeds 0–2; each run yields `bachman_greedy` and `bachman_sample`.
+
+**Claim.** REINFORCE beats `bachman_sample` on report MRR. Bar, per line: per-split paired
+difference (seeds averaged first), two-sided p < 0.05 **and** at least 12/15 splits won.
+
+**If it fails the other way** (Bachman beats REINFORCE on a line, by the same bar), then a
+published RL acquisition method is the better acquisition algorithm on that line. It then
+replaces REINFORCE as the method the poster presents there, credited to its authors.
+
+**Also reported:**
+- both decoders against the annealing oracle, the data-valuation oracle, greedy + swap, the
+  AM and the cross-line PPO.
+
+### Pre-registration: does a per-gene policy transfer? (written 2026-12-03, before any run)
+
+**Why.** The poster is to present the two RL methods by *transferability*, not by update
+rule. REINFORCE learns one score per gene ID and is retrained on every split. PPO scores a
+gene from its GO and effect statistics and is deployed zero-shot on the other line. The claim
+"the update rule does not decide transfer, the policy's input does" has one half measured:
+the feature policy trained with vanilla policy gradient (`ppo_xl_reinforce`) still deploys
+zero-shot, only weaker. The other half, "a per-gene policy does not transfer", is an
+argument, not a measurement. A per-gene table is keyed by gene name, other splits of the same
+line share genes with it, and K562 and RPE1 share 848 genes. So it can be deployed on them.
+
+**Runs** (`scripts/table_transfer.py`, jobs 67-68):
+- **Train:** `pg_tab`, seed 0, on each set-B split (1804–3204) of both lines, unchanged, with
+  its learned per-gene scores saved. Each run must reproduce the existing run's chosen set.
+- **Deploy** on each set-C split (3304–4704), keyed by gene name, with no training on the
+  target. A gene the table never scored gets 0, the policy's starting value. The top 100
+  are taken, ties broken at random, seeds 0–2.
+  - `tab_xs_one`: same line, one source split (the i-th split of B for the i-th of C);
+  - `tab_xs_pool`: same line, the scores averaged over all 15 set-B splits;
+  - `tab_xl_one`, `tab_xl_pool`: the same from the other line, matched by gene name.
+- Every set is re-scored by `opt_report.py` beside the existing set-C runs.
+
+**Claims.** Bar for each, per line: per-split paired difference in report MRR (seeds averaged
+first), two-sided p < 0.05 **and** at least 12/15 splits won.
+- **C1 (across lines):** the cross-line PPO (`ppo_xl_full`) beats `tab_xl_pool`.
+- **C2 (across splits):** REINFORCE trained on the target split (`pg_tab`) beats `tab_xs_one`.
+
+**If C1 fails**, a gene-name table moves across lines as well as the feature policy does.
+The poster then may not say the features are what transfer. **If C2 fails**, the per-gene
+scores carry over between splits of one line, and "it does not transfer across splits" is
+false.
+
+**Also reported:**
+- all four against REINFORCE on the target, greedy, and the random median;
+- coverage: the share of target candidates, and of the chosen 100, that the table scored.
+- `tab_xs_pool` is **flattered**. The set-B reward genes include genes that are report genes
+  in set C, so its scores have seen reward on the target's held-out genes. It is an upper
+  bound on within-line transfer, never evidence for it. The cross-line variants share this
+  with the cross-line PPO, which trains on all of the other line's genes.
+
+**Result (jobs 140939 / 140940; 30 tables, 360 deployed runs, 0 errors): both claims pass on
+both lines.** Reconciliation: all 30 retrained source runs chose exactly the original
+`pg_tab` set, and `pg_tab` / `ppo_xl_full` re-score to the poster's set-C ratios. Report MRR ÷
+random median, set C, with split-level paired differences (seeds averaged, 15 splits, two-sided):
+
+| | K562 | RPE1 |
+|---|---:|---:|
+| REINFORCE trained on the target split (`pg_tab`) | 1.40× | 1.58× |
+| cross-line PPO, zero-shot (`ppo_xl_full`) | 1.36× | 1.50× |
+| greedy, every candidate | 1.27× | 1.30× |
+| table, one split of the same line (`tab_xs_one`) | 1.18× | 1.14× |
+| table, one split of the other line (`tab_xl_one`) | 1.07× | 1.08× |
+| table, 15 splits of the other line (`tab_xl_pool`) | 1.24× | 1.37× |
+| table, 15 splits of the same line (`tab_xs_pool`, flattered) | 1.44× | 1.59× |
+| **C1** `ppo_xl_full` − `tab_xl_pool` | **+0.021 (12/15, p 5e-4)** ✓ | **+0.013 (12/15, p 0.005)** ✓ |
+| **C2** `pg_tab` − `tab_xs_one` | **+0.036 (14/15, p 6e-5)** ✓ | **+0.044 (15/15, p 1e-9)** ✓ |
+| `pg_tab` − `tab_xs_pool` | −0.007 (6/15, p 0.12) | −0.001 (7/15, p 0.85) |
+
+- **A trained per-gene policy does not transfer.** Moved to another split of the same line it
+  falls below greedy (7/15 and 3/15 splits). Moved to the other line it is near random
+  (1.07×, 1.08×). One table scores only 41% / 30% of a new split's candidates (24% / 23%
+  across lines), and has no opinion on the rest.
+- **Pooling 15 source tables of the other line helps but does not reach the feature policy.**
+  PPO beats it on 12/15 splits on each line, which is exactly the bar. The pooled table ties
+  greedy (5/15, 9/15).
+- **Pooling 15 tables of the same line ties REINFORCE trained on the target**, but those
+  tables were rewarded on the target's own held-out genes (see above). That says a gene's
+  average usefulness within one line is stable. It is not a deployable method, because it
+  needs 15 screens of the same line.
+- So the split the poster draws is the policy's input, not its update rule: per-gene scores
+  must be trained on the target split; the feature policy goes to a new line zero-shot. With
+  `ppo_xl_reinforce` (a feature policy trained by vanilla PG still deploys zero-shot), both
+  halves are now measured.
+
+### Pre-registration: are the sets better atlases, or only better at retrieval? (written 2026-12-03, before any run)
+
+**Why.** Every comparison so far scores a chosen set by retrieval MRR on held-out genes:
+does a gene's GO-kNN prediction sit closer to its own measured effect than to the other
+held-out genes' effects? The task as stated is "measure some genes, predict the rest", so a
+reader expects prediction error. Every policy was trained on MRR. If the per-split policy's
+sets also predict held-out effects better, they are better atlases. If not, the gain is
+specific to identification.
+
+**Metric.** For each held-out gene g, predict ĝ exactly as `Reporter` does (GO-kNN, k = 10,
+from the chosen genes only). Score the **centred cosine** cos(ĝ − μ, y_g − μ). Here y_g is
+g's measured effect (the cached signature `Y`), and μ is the mean effect of the split's
+non-held-out genes (candidates ∪ aux). μ is one vector per split, shared by every method.
+Average over held-out genes for each run. Centring is needed because effects share a large
+common component: on Norman (Summary) the *average* effect alone reaches raw cosine 0.696. A
+raw metric would reward a set that captures that component without predicting any gene's
+specific effect. Raw cosine and MSE are reported beside it, with the mean predictor (ĝ = μ)
+as a reference row.
+
+**Runs** (`scripts/heldout_error.py`, jobs 77–78). No training: every chosen set already on
+disk is re-scored, on set B (1804–3204), set C (3304–4704) and the dev splits (4/104/204,
+the only splits with blind runs). Oracles (`sa_best_oracle`, `dv_best_oracle`,
+`cem_best_oracle`) pick the best setting per split **on the centred cosine itself**, which
+can only flatter the baseline.
+
+**Gate (inside job 77).** Before any new number is read, the script recomputes each set's
+held-out MRR. The gate then checks that every recomputed value equals what is on record:
+- the per-run value in `opt/summary_s*.json` (sets B, C);
+- the per-method mean in `rl_acquire/summary.json` (dev).
+
+The tolerance is |Δ| ≤ 1e-9. Any mismatch fails the job.
+
+**Claims.** Split-level paired difference (seeds averaged first), two-sided p < 0.05 **and**
+≥ 12/15 splits won, per line:
+- **E1 (set B):** the per-split policy (`pg_tab`) beats `sa_best_oracle` on centred cosine.
+- **E2 (set B):** `pg_tab` beats `greedy_from_swap` on centred cosine.
+- **Replication (set C):** E1 and E2 re-run unchanged.
+
+**Also reported:**
+- the transfer policy (`ppo_xl_full`) against greedy, the annealing oracle and the
+  data-valuation oracle;
+- `pg_tab` against `dv_best_oracle`;
+- blind PPO (`ppo_blind`) against GO facility location and the published blind methods on the
+  dev splits (3 splits, so descriptive only);
+- across runs, the rank correlation between held-out MRR and centred cosine.
+
+**If E1 or E2 fails**, the poster must not say the per-split policy picks better *atlases*.
+It may say it picks sets that identify held-out genes better.
+
+**Result (jobs 140966–140967, 2026-12-03). The gate passed, and E1 and E2 fail. The poster
+may not say "better atlases".** Every recomputed held-out MRR equals the record: 2,490 sets
+on set B and 1,640 on set C exactly, and 74 method means on dev to 6e-17. Centred cosine,
+`pg_tab` minus each, per split:
+
+| claim | set | K562 | RPE1 |
+|---|---|---|---|
+| E1: − annealing oracle | B | +0.0043 (12/15, p 0.12) ✗ | −0.0073 (4/15, p 0.07) ✗ |
+| E1 | C | +0.0062 (11/15, p 0.03) ✗ | −0.0110 (3/15, p 0.015) ✗ |
+| E2: − greedy | B | **+0.0228 (14/15, p 4e-4) ✓** | −0.0114 (3/15, p 0.02) ✗ |
+| E2 | C | **+0.0298 (15/15, p 6e-7) ✓** | −0.0202 (2/15, p 0.004) ✗ |
+| (reported) − data-valuation oracle | B / C | +0.022 / +0.025 (15/15) | +0.031 / +0.031 (14–15/15) |
+
+Means on set B (C within 0.007):
+
+| centred cosine | K562 | RPE1 |
+|---|---:|---:|
+| random sets, median | 0.274 | 0.164 |
+| greedy | 0.300 | 0.197 |
+| annealing oracle | 0.319 | 0.193 |
+| **REINFORCE (`pg_tab`)** | **0.323** | 0.186 |
+| transfer PPO (`ppo_xl_full`) | 0.318 | **0.132** |
+| data-valuation oracle | 0.301 | 0.155 |
+
+- **K562: the sets are better atlases too.** REINFORCE beats greedy on centred cosine on
+  both fresh sets. It is ahead of annealing but not significantly. Across runs, held-out
+  MRR and centred cosine agree (Spearman +0.48 on B, +0.78 on C).
+- **RPE1: identification and prediction come apart.** Greedy and annealing predict held-out
+  effects better than REINFORCE, which identifies them better (MRR +0.026 vs greedy, 14/15).
+  The transfer PPO is worse still: its centred cosine is *below random sets* (0.132 vs 0.164)
+  and its MSE is worse than the mean predictor's (0.0118 vs 0.0114). Yet its MRR is 1.47×
+  random. Across runs MRR and centred cosine barely agree (Spearman +0.16 / +0.27).
+- **Raw cosine is uninformative on RPE1.** The mean predictor alone reaches 0.601, against
+  0.59–0.61 for every method. That is the shared component the pre-registration centred out.
+- **Blind (dev, 3 splits, descriptive).** On centred cosine, blind PPO is below GO facility
+  location on both lines (−0.026, −0.025). It is above IterPert, Core-Set and BALD, as on MRR.
+- **Why RPE1 differs is not measured here.** One candidate: MRR rewards predictions that
+  differ from each other, so a set of genes with large, distinctive effects identifies
+  well but can predict a typical gene's direction worse. That is a hypothesis, not a result.
+  Testing it needs per-gene diagnostics, which are saved (`per_gene_ccos` in the rows).
+
+Outputs: `artifacts/rl_acquire/heldout_error/{rows,report,summary}_{B,C,dev}`. Redraw the
+tables with `./submit.sh heldout_report`.
+
+#### Pre-registration: the same ground truth as MRR, and where RPE1's MRR gain sits (written 2026-12-03, after the result above, before any of this runs)
+
+The result above compared predictions with `Y` (each gene's effect over all its cells, against
+the full control mean). MRR compares them with the held-out-cell queries `Q` (subsampled
+pseudobulks, against half the controls). So part of the MRR / cosine disagreement may be a
+change of ground truth, not of metric. These are the only two follow-ups. Both are fixed here,
+and both are reported whatever they show. No further metric is added to rescue a claim.
+
+**D1: cosine against the queries (`qcos`).** For held-out gene g, average cos(q, ĝ) over g's
+queries q. This is exactly the similarity MRR ranks by (`score`'s diagonal `t`, before
+rounding). The only difference from MRR is absolute versus ranked.
+- Claims E1q and E2q are E1 and E2 with `qcos` in place of centred cosine. They use the same
+  bar, set B is primary, and set C replicates.
+- Also reported: the transfer policy, the data-valuation and CEM oracles, and blind PPO on dev.
+  Oracles pick on `qcos`.
+
+**D2: is RPE1's MRR gain concentrated in few genes?** Per held-out gene, the per-split policy
+is compared with greedy (`pg_tab − greedy_from_swap`). Seeds are averaged within a split, and
+genes are pooled over the 15 splits of a set. For each gene, compute Δ reciprocal rank and Δ
+centred cosine. Then report:
+- the share of the summed ΔRR that comes from the 10% of genes with the largest ΔRR;
+- the fraction of genes whose Δ centred cosine is below 0;
+- the per-gene Spearman correlation of ΔRR and Δ centred cosine.
+
+The **trade hypothesis** holds on a line and set if both hold:
+- the top-10% share is at least 0.5;
+- more than half the genes lose centred cosine.
+
+The same numbers are reported for the transfer policy against greedy.
+
+Gate: the per-gene reciprocal ranks average exactly to each run's recorded MRR.
+
+**Result (jobs 141064–141066, 2026-12-03). Both gates passed exactly:**
+- per-gene reciprocal ranks reproduce every run's MRR (|Δ| = 0 over 4,818 sets);
+- held-out MRR reproduces the record (0 on sets B and C, 6e-17 on dev).
+
+**D1: E1q and E2q pass on both lines and both sets.** Cosine to the held-out cells,
+`pg_tab` minus each, per split:
+
+| claim | set | K562 | RPE1 |
+|---|---|---|---|
+| E1q: − annealing oracle | B | **+0.0047 (14/15, p 5e-4) ✓** | **+0.0021 (12/15, p 0.016) ✓** |
+| E1q | C | **+0.0056 (12/15, p 7e-4) ✓** | **+0.0028 (13/15, p 0.004) ✓** |
+| E2q: − greedy | B | **+0.0202 (15/15) ✓** | **+0.0158 (15/15) ✓** |
+| E2q | C | **+0.0225 (15/15) ✓** | **+0.0146 (15/15) ✓** |
+| (reported) − data-valuation oracle | B / C | +0.0066 (13/15) ✓ / +0.0057 (11/15) ✗ | −0.0007 (9/15) / +0.0014 (10/15) |
+| (reported) − CEM oracle | B | +0.0008 (6/15) | −0.0018 (2/15): CEM ahead |
+
+- **The transfer policy** beats greedy, annealing and data valuation on both lines on set B
+  (13–15/15). On set C it holds against data valuation on RPE1 (14/15) but not on K562 (10/15).
+- **Blind PPO (dev, 3 splits, descriptive)** beats IterPert, Core-Set, BALD and BADGE in 3/3
+  splits on both lines. Against facility location it wins 1/3 on K562 and 3/3 on RPE1.
+- **So the earlier failure was about centring.** Against the very ground truth MRR uses, the
+  absolute cosine agrees with MRR's verdicts against annealing and greedy. Only centred
+  cosine on RPE1 disagrees. RL's RPE1 gain is therefore real in the raw similarity MRR is
+  built on, but not in the deviation from the average effect.
+- **CEM stays a tie or better.** As on MRR, the sampling methods are level with each other.
+
+**D2: the trade hypothesis is not supported for the per-split policy.** Per held-out gene,
+reference minus greedy, pooled over 15 splits:
+
+| reference | line | set | genes losing centred cosine | Spearman(ΔRR, Δccos) | trade? |
+|---|---|---|---:|---:|---|
+| per-split | K562 | B / C | 0.47 / 0.44 | +0.49 / +0.45 | no / no |
+| per-split | RPE1 | B / C | 0.48 / 0.48 | +0.38 / +0.37 | no / no |
+| transfer | K562 | B / C | 0.49 / 0.47 | +0.45 / +0.47 | no / no |
+| transfer | RPE1 | B / C | 0.50 / 0.51 | +0.26 / +0.25 | yes (barely) / yes (barely) |
+
+- **The top-10% criterion did not discriminate.** ΔRR is negative for many genes, so the top
+  decile's sum is 1.6–2.8× the *net* gain. The pre-registered "≥ 0.5" therefore holds
+  trivially everywhere. That is reported as written, not redefined. The verdict rests on the
+  other criterion, and it fails: fewer than half the genes lose centred cosine.
+- **Per gene, identification and prediction move together** (Spearman +0.25 to +0.49). A gene
+  RL makes more identifiable is, on average, also better predicted. The RPE1 centred-cosine
+  deficit is not a per-gene trade against the MRR gain. Its cause remains unmeasured.
+
+Figures: `poster_fig2_{qcos,cos}`, `poster_fig5_{qcos,cos}` (job 79, `./submit.sh heldout_figs`).
+
 
 ---
 
