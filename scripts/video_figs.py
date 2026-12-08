@@ -422,7 +422,11 @@ def fig_transfer(art, fig_dir, summ):
     return nums
 
 
-LADDER = [("GO only", [("iterpert", "IterPert", MID), ("go_facility", "facility location", DARK),
+# Published blind selectors (IterPert and the active-learning methods of its benchmark), drawn as
+# one band from the lowest to the highest method mean, each method's mean a tick inside it.
+PUBLISHED = ["iterpert", "al_coreset", "al_bald", "al_batchbald", "al_badge", "al_lcmd", "al_acsfw",
+             "al_kmeans", "al_typiclust"]
+LADDER = [("GO only", [("published", "published methods", LIGHT), ("go_facility", "facility location", DARK),
                        ("ppo_blind", "RL, blind", RED)]),
           ("peek", [("greedy_aux_all", "greedy", DARK), ("pg_tab", "RL, peek", RED)]),
           ("oracle", [("cheat_rep_all", "greedy on held-out", INK)])]
@@ -450,6 +454,21 @@ def fig_ladder(art, fig_dir):
     for ax, line in zip(axes, ("K562", "RPE1")):
         xmax = 1.0
         for (g, m, lab, c), yy in zip(rows, ys):
+            if m == "published":
+                means = []
+                for pm in PUBLISHED:
+                    sp = acc.get((line, pm))
+                    if not sp:
+                        raise SystemExit(f"[video] no development records for {pm} on {line}")
+                    means.append(np.mean([np.mean(x) for x in sp.values()]))
+                means = np.array(means)
+                ax.barh(yy, means.max() - means.min(), left=means.min(), height=0.62, color=c, lw=0)
+                ax.vlines(means, yy - 0.31, yy + 0.31, color=MID, lw=1.0)
+                xmax = max(xmax, means.max())
+                nums[f"{line}: {lab}"] = {"min_mean_ratio": float(means.min()),
+                                          "max_mean_ratio": float(means.max()),
+                                          "per_method": dict(zip(PUBLISHED, map(float, means)))}
+                continue
             sp = acc.get((line, m))
             if not sp:
                 raise SystemExit(f"[video] no development records for {m} on {line}")

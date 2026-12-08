@@ -134,10 +134,20 @@
   }
  },
  "information_ladder": {
-  "K562: IterPert": {
-   "mean_ratio": 1.0181591006280686,
-   "n_splits": 3,
-   "method": "iterpert"
+  "K562: published methods": {
+   "min_mean_ratio": 1.0181591006280686,
+   "max_mean_ratio": 1.127323094826287,
+   "per_method": {
+    "iterpert": 1.0181591006280686,
+    "al_coreset": 1.0769592261968797,
+    "al_bald": 1.0420839599791083,
+    "al_batchbald": 1.127323094826287,
+    "al_badge": 1.0330324729606468,
+    "al_lcmd": 1.0794138312718815,
+    "al_acsfw": 1.1198736057606935,
+    "al_kmeans": 1.0756600776439733,
+    "al_typiclust": 1.0618187433331612
+   }
   },
   "K562: facility location": {
    "mean_ratio": 1.2346051368980728,
@@ -164,10 +174,20 @@
    "n_splits": 3,
    "method": "cheat_rep_all"
   },
-  "RPE1: IterPert": {
-   "mean_ratio": 1.085992618233615,
-   "n_splits": 3,
-   "method": "iterpert"
+  "RPE1: published methods": {
+   "min_mean_ratio": 1.009351123454994,
+   "max_mean_ratio": 1.1846338305598485,
+   "per_method": {
+    "iterpert": 1.085992618233615,
+    "al_coreset": 1.1653630322321622,
+    "al_bald": 1.1517553428789509,
+    "al_batchbald": 1.1846338305598485,
+    "al_badge": 1.0334813426831375,
+    "al_lcmd": 1.1110573020632115,
+    "al_acsfw": 1.169396661756255,
+    "al_kmeans": 1.009351123454994,
+    "al_typiclust": 1.133619982982499
+   }
   },
   "RPE1: facility location": {
    "mean_ratio": 1.3011176365000028,
