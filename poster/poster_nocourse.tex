@@ -1,0 +1,225 @@
+% Poster without the course line (variant of poster.tex) -- ICML-style landscape, 48 x 36 in (121.92 x 91.44 cm).
+% Build:  tectonic poster.tex     (or upload the folder to Overleaf, compiler pdfLaTeX)
+% Every number here comes from the analysis repo's artifacts:
+%   figures/poster_numbers.json  (split-level paired tests, sets B = splits 1804-3204, C = 3304-4704)
+%   GAPS.md                      (Norman ladder, headroom, blind regime, sim-to-real)
+\documentclass[final]{beamer}
+\usepackage[size=custom,width=121.92,height=91.44,scale=1.6]{beamerposter}
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{graphicx,booktabs,tikz,xcolor,amsmath,array,ragged2e}
+\usetikzlibrary{arrows.meta,positioning,calc,shapes.misc}
+
+% ------------------------------------------------------------------ look
+\definecolor{accent}{HTML}{B2182B}   % same red as the figures
+\definecolor{accblue}{HTML}{2166AC}
+\definecolor{ink}{HTML}{111111}
+\definecolor{soft}{HTML}{F7ECEC}      % pale accent tint
+\definecolor{rule}{HTML}{BBBBBB}
+\setbeamercolor{normal text}{fg=ink,bg=white}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{tint}{fg=ink,bg=soft}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize items}{\color{accent}\raisebox{0.12em}{\scalebox{0.8}{$\blacktriangleright$}}}
+\setbeamertemplate{itemize subitem}{\color{ink!60}--}
+\setlength{\leftmargini}{1.1em}
+
+% block = bold accent heading + hairline, no boxes (clean, journal-like)
+\setbeamertemplate{block begin}{%
+  \vspace{0.5em}{\usebeamerfont{block title}\Large\bfseries\color{accent}\insertblocktitle\par}%
+  \vspace{0.15em}{\color{accent}\rule{\linewidth}{2.5pt}}\par\vspace{0.45em}\justifying}
+\setbeamertemplate{block end}{\par\vspace{0.2em}}
+
+\newcommand{\hl}[1]{{\color{accent}\bfseries #1}}
+\newcommand{\pass}{\textcolor{accent}{\textbf{\checkmark}}}
+\newcommand{\figcap}[1]{{\small\color{ink!75}#1\par}}
+\newcommand{\gene}[1]{\textit{#1}}
+
+\newlength{\sepw}\setlength{\sepw}{0.022\paperwidth}
+\newlength{\colw}\setlength{\colw}{0.2945\paperwidth}
+\newlength{\colh}\setlength{\colh}{0.825\paperheight}  % every column the same height; \vfill spreads the slack
+
+\begin{document}
+\begin{frame}[t]
+% ================================================================== header
+\vspace{1.5cm}
+\noindent\makebox[\linewidth][c]{\begin{beamercolorbox}[wd=\paperwidth,sep=0pt]{}
+\hspace{\sepw}%
+\begin{minipage}[c]{\dimexpr\paperwidth-2\sepw\relax}
+  {\fontsize{92}{100}\selectfont\bfseries Selecting the genes to screen as one set with RL\par}
+  \vspace{0.25em}
+  {\fontsize{60}{70}\selectfont Budgeted Perturb-seq design for a new cell line\par}
+  \vspace{0.6em}
+  {\LARGE Yixi Zhao \quad{\color{ink!60}$\cdot$}\quad Carnegie Mellon University\par}
+\end{minipage}%
+\hspace{\sepw}
+\end{beamercolorbox}}
+\vspace{0.5em}
+\noindent\makebox[\linewidth][c]{\color{accent}\rule{\dimexpr\paperwidth-2\sepw\relax}{8pt}}
+
+% ================================================================== body
+\vspace{-0.3em}
+\begin{columns}[t,totalwidth=\paperwidth]
+\hspace{\sepw}
+% ------------------------------------------------------------------ column 1
+\begin{column}{\colw}
+\begin{minipage}[t][\colh][t]{\linewidth}
+\setlength{\abovedisplayskip}{1pt}\setlength{\belowdisplayskip}{1pt}
+
+\begin{block}{1\quad Task, gap \& contribution}
+\begin{itemize}
+\item \textbf{Task}: screen 100 genes in a new line; predict the rest.
+\item \textbf{Gap}: published methods select by proxies (IterPert, BALD) or per-gene
+  values (data valuation) instead of the set's prediction quality.
+  \textbf{Hypothesis}: RL on that objective gives better sets.
+\item \textbf{Contribution}: an RL policy that selects genes \emph{jointly}, rewarded
+  by $R(S)$; its transfer version runs zero-shot.
+\end{itemize}
+\end{block}
+
+\vfill
+\begin{block}{2\quad Task, data, metric \& settings}
+\centering
+\begin{tikzpicture}[
+  box/.style={draw=ink!70,line width=2pt,rounded corners=10pt,align=center,
+              minimum height=2.4cm,text width=8.4cm,font=\small,fill=white,execute at begin node={\hyphenpenalty10000\relax}},
+  hot/.style={box,draw=accent,fill=soft},
+  arr/.style={-{Stealth[length=16pt,width=14pt]},line width=3pt,color=ink!70}]
+  \node[box] (cand) {\textbf{437 candidates}\\[0.2em]none measured};
+  \node[hot,right=2.5cm of cand] (pol) {\textbf{policy} $\pi_\theta$\\[0.2em]selects genes};
+  \node[box,right=2.5cm of pol] (meas) {\textbf{measure} them\\[0.2em]effects observed};
+  \node[box,below=1.0cm of meas] (atlas) {\textbf{atlas} $S$\\[0.2em]100 measured};
+  \node[box,below=1.0cm of pol] (pred) {\textbf{predict} the rest\\[0.2em]by GO-$k$NN};
+  \node[hot,below=1.0cm of cand] (rew) {\textbf{reward} $R(S)$\\[0.2em]MRR, see below};
+  \draw[arr] (cand) -- (pol);
+  \draw[arr] (pol) -- (meas);
+  \draw[arr] (meas.north) to[out=150,in=30,looseness=0.7] node[above,font=\small]{$\times4$ rounds (blind)} (pol.north);
+  \draw[arr] (meas) -- (atlas);
+  \draw[arr] (atlas) -- (pred);
+  \draw[arr] (pred) -- (rew);
+  \draw[arr,color=accent,dashed] (rew.north east) -- node[sloped,above,pos=0.4,inner sep=1.5pt,font=\footnotesize,text=accent]{update} (pol.south west);
+\end{tikzpicture}
+\justifying
+\begin{itemize}
+\item \textbf{Data}: Perturb-seq, 2 lines $\times$ knockdowns $\times$ genes;
+  \emph{effect} = mean expression shift vs.\ control. Genes: 437 candidates
+  (actions), \emph{training}, \emph{held-out}.
+\item \textbf{Reward \& metric}: predict effects by GO-$k$NN ($k{=}10$) in $S$;
+\[
+  R(S)=\frac{1}{|H|}\sum_{g\in H}\frac{1}{\mathrm{rank}_g},\quad \mathrm{rank}_g\text{: by cosine to $g$'s effect}
+\]
+  $H$: training genes (reward) or held-out genes (metric).
+\end{itemize}
+{\centering\setlength{\tabcolsep}{7pt}\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{@{}>{\bfseries}l >{\raggedright\arraybackslash}p{0.46\linewidth} >{\raggedright\arraybackslash}p{0.38\linewidth}@{}}
+\toprule
+ & state & resulting problem \\
+\midrule
+peek & GO + \emph{every} candidate's effect & one-step bandit \\
+blind & GO + effects measured so far & MDP: 4 rounds of 25 \\
+\bottomrule
+\end{tabular}\par}
+\begin{itemize}
+\item \textbf{Why two}: a negative result could come from the optimiser or from too little
+  information in the state; peek gives full information, so any shortfall there is due to
+  optimisation.
+\end{itemize}
+\end{block}
+
+\vfill
+\begin{block}{3\quad Methods}
+{\centering\small\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.05}
+\begin{tabular}{@{}>{\bfseries}l >{\raggedright\arraybackslash}p{0.355\linewidth} >{\raggedright\arraybackslash}p{0.445\linewidth}@{}}
+\toprule
+ & \textbf{per-split} policy & \textbf{transfer} policy \\
+\midrule
+input & none; a score per gene & GO + effect stats$^\dagger$ $\to$ MLP \\
+action & softmax, all 100 at once & softmax, 25 genes $\times$ 4 rounds \\
+reward & $R(S)$ on the target line & $R(S)$ on the \hl{other line only} \\
+update & REINFORCE + baseline & PPO + baseline \\
+\bottomrule
+\end{tabular}\par}
+{\small\raggedright$^\dagger$GO coverage, own/neighbour effects, budget. \textbf{Blind}: the same
+policy, on measured effects only.\par}
+\end{block}
+\vfill
+
+
+
+
+\end{minipage}
+\end{column}
+\hspace{\sepw}
+% ------------------------------------------------------------------ column 2
+\begin{column}{\colw}
+\begin{minipage}[t][\colh][t]{\linewidth}
+
+\begin{block}{4\quad Seeing effects, RL picks better sets}
+{\centering\includegraphics[width=\linewidth]{figures/poster_fig2_heldout.pdf}\par}
+\end{block}
+
+\vfill
+\begin{block}{5\quad Baselines are myopic vs.\ set selection}
+{\centering\includegraphics[width=\linewidth]{figures/poster_fig7_case.pdf}\par}
+\begin{itemize}
+\item \textbf{a}: one held-out gene on one fresh K562 split. \textbf{b}: reward on training genes.
+\end{itemize}
+\end{block}
+\vfill
+{\scriptsize\color{ink!70}\justifying
+Replogle et al., \emph{Cell} 2022;\;
+Huang et al., IterPert, RECOMB 2024;\;
+Williams, \emph{Mach.\ Learn.} 1992;\;
+Schulman et al., PPO, 2017;\;
+Ghorbani \& Zou, Data Shapley, ICML 2019;\;
+Wang \& Jia, Data Banzhaf, AISTATS 2023;\;
+Ilyas et al., Datamodels, ICML 2022;\;
+Nemhauser et al., \emph{Math.\ Prog.} 1978.\par}
+
+
+
+\end{minipage}
+\end{column}
+\hspace{\sepw}
+% ------------------------------------------------------------------ column 3
+\begin{column}{\colw}
+\begin{minipage}[t][\colh][t]{\linewidth}
+
+\begin{block}{6\quad GO only: RL ties facility location}
+{\centering\includegraphics[width=\linewidth]{figures/poster_fig5_blind.pdf}\par}
+\begin{itemize}
+\item \textbf{Facility location}: chooses $S$ so each candidate has a GO-similar gene
+  in it. Others: published active learning.\textsuperscript{*}
+\end{itemize}
+{\scriptsize\color{ink!70}\justifying\textsuperscript{*}IterPert (Huang et al.\ 2024) and three of its baselines: Core-Set (Sener \&
+Savarese 2018), BALD (Houlsby et al.\ 2011), BADGE (Ash et al.\ 2020). Run with IterPert's code and our GO-$k$NN predictor.\par}
+\end{block}
+
+\vfill
+\begin{block}{7\quad Blind RL is limited by GO}
+{\centering\includegraphics[width=\linewidth]{figures/poster_fig8_capped.pdf}\par}
+\begin{itemize}
+\item \textbf{a}: effect similarity rises with GO overlap only in the top 1--3\% of pairs.
+  \textbf{b}: only peek RL picks sets with lower GO overlap but higher effect similarity
+  (6/6 splits).
+\end{itemize}
+\end{block}
+
+\vfill
+\begin{beamercolorbox}[wd=\linewidth,sep=0.7em]{tint}
+{\Large\bfseries\color{accent} Conclusion\par}\vspace{0.2em}
+\begin{itemize}
+\item \textbf{Peek}: RL beats greedy and annealing on held-out genes of fresh splits;
+  the transfer policy works zero-shot.
+\item \textbf{Blind}: RL beats published methods; it ties facility location.
+\item Blind selection is limited by information instead of the optimiser; it needs gene
+  features that predict effects.
+\end{itemize}
+\end{beamercolorbox}
+
+\end{minipage}
+\end{column}
+\hspace{\sepw}
+\end{columns}
+\end{frame}
+\end{document}

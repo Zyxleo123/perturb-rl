@@ -122,6 +122,11 @@ def env_num(name, default, typ=int):
 
 
 SMOKE = bool(os.environ.get("PJ_RLA_SMOKE"))
+# Centred-cosine objective (2026-12-07): every reward and report ranks by cos(q - mu, p - mu),
+# mu = mean signature of the split's non-held-out genes (act U aux), the same mu as
+# heldout_error's ccos. Results go to rl_acquire_ccos/ so no raw-objective file is touched.
+CCOS = bool(os.environ.get("PJ_RLA_CCOS"))
+CCOS_METHODS = {"pg_tab", "pg_tab_nobase", "sa", "sa_cold", "sa_hot", "greedy_swap", "cem", "cem_slow", "cem_fast"}
 CFG = {
     "ppo_iters": env_num("PJ_RLA_PPO_ITERS", 3 if SMOKE else 120),
     "ppo_univ": env_num("PJ_RLA_PPO_UNIV", 2 if SMOKE else 8),
@@ -175,6 +180,29 @@ class World:
         b = np.searchsorted(self.owner[order], np.arange(self.K + 1))
         self.q_of = [order[b[i]:b[i + 1]] for i in range(self.K)]
         self._rich = None
+        self.mu = None
+
+    def centred(self, mu):
+        """A copy whose signatures Y and queries Q are both shifted by -mu, every Gram rebuilt.
+
+        The GO-kNN prediction is a convex combination of chosen signatures (weights sum to 1,
+        `base` included), so p - mu = sum_c w_c (Y_c - mu): on this copy RewardSet and Reporter
+        rank by cos(q - mu, p - mu), the centred cosine, with no other code change. F, JJ and
+        the rich views depend on GO only and are shared."""
+        import copy
+        C = copy.copy(self)
+        mu = np.asarray(mu, np.float64)
+        C.mu = mu
+        C.Y = (self.Y.astype(np.float64) - mu).astype(np.float32)
+        C.Q = (self.Q.astype(np.float64) - mu).astype(np.float32)
+        Yd = C.Y.astype(np.float64)
+        C.YY = Yd @ Yd.T
+        nrm = np.sqrt(np.maximum(np.diag(C.YY), 1e-24))
+        C.CC = (C.YY / nrm[:, None] / nrm[None, :]).astype(np.float32)
+        C.lognorm = np.log(nrm).astype(np.float32)
+        C.ynorm = nrm
+        C.QY = (RH.unit(C.Q) @ C.Y.T).astype(np.float32)
+        return C
 
     def rich(self):
         """Two prior-only similarity views richer than GO Jaccard, built once.
@@ -1400,7 +1428,7 @@ def main():
                           "train": train_grid, "baselines": base_grid}))
         return 0
 
-    od = os.path.join(a.out_dir, "rl_acquire_smoke" if SMOKE else "rl_acquire")
+    od = os.path.join(a.out_dir, ("rl_acquire_smoke" if SMOKE else "rl_acquire") + ("_ccos" if CCOS else ""))
     os.makedirs(os.path.join(od, "runs"), exist_ok=True)
     os.makedirs(os.path.join(od, "baselines"), exist_ok=True)
     check = json.load(open(os.path.join(a.cache_dir, "cache_check.json")))
@@ -1413,6 +1441,9 @@ def main():
             return None
         return World(info["path"])
 
+    if a.mode == "baselines" and CCOS:
+        print("GATE NOT MET: PJ_RLA_CCOS covers the per-split optimisers only; no baselines job is defined for it")
+        return 0
     if a.mode == "baselines":
         ds, sp = base_grid[a.task_index]
         out = os.path.join(od, "baselines", f"{ds}__s{sp}.jsonl")
@@ -1439,10 +1470,15 @@ def main():
     if W is None:
         return 0
     dep = split_of(W.K, sp)
-    log(f"train {tag}: act={dep['act'].size} aux={dep['aux'].size} rep={dep['rep'].size} cfg={CFG}")
+    if CCOS:
+        if me not in CCOS_METHODS:
+            # cross-line / feature policies would need the training world centred too: not defined
+            raise ValueError(f"PJ_RLA_CCOS=1 is defined for {sorted(CCOS_METHODS)} only, not {me}")
+        W = W.centred(W.Y[np.concatenate([dep["act"], dep["aux"]])].astype(np.float64).mean(0))
+    log(f"train {tag}: act={dep['act'].size} aux={dep['aux'].size} rep={dep['rep'].size} ccos={CCOS} cfg={CFG}")
     t0 = time.time()
     base = {"dataset": ds, "split": sp, "seed": seed, "budget": B_DEPLOY, "K_report": int(dep["rep"].size),
-            "cfg": CFG, "smoke": SMOKE}
+            "cfg": CFG, "smoke": SMOKE, "objective": "centred_mrr" if CCOS else "mrr"}
     try:
         if me in ("pg_tab", "pg_tab_boot", "pg_tab_nobase"):
             r = train_pg_tab(W, dep, seed, me == "pg_tab_boot", curve, baseline=me != "pg_tab_nobase")

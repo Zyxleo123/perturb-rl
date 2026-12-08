@@ -87,7 +87,8 @@ state|https://github.com/ArcInstitute/state|main}"
 : "${PJ_RLA_MAXPAR:=30}"   # concurrent array tasks
 : "${PJ_RLA_SMOKE:=}"      # 1 = tiny training settings, results to artifacts/rl_acquire_smoke/
 : "${PJ_RLA_FORCE:=}"      # 1 = redo tasks whose result file already exists
-export PJ_RLA_DATASETS PJ_RLA_SPLITS PJ_RLA_METHODS PJ_RLA_SEEDS PJ_RLA_PER_TASK PJ_RLA_MAXPAR PJ_RLA_SMOKE PJ_RLA_FORCE
+: "${PJ_RLA_CCOS:=}"       # 1 = reward and report rank by CENTRED cosine; results to artifacts/rl_acquire_ccos/
+export PJ_RLA_DATASETS PJ_RLA_SPLITS PJ_RLA_METHODS PJ_RLA_SEEDS PJ_RLA_PER_TASK PJ_RLA_MAXPAR PJ_RLA_SMOKE PJ_RLA_FORCE PJ_RLA_CCOS
 
 # ---------------------------------------------------------------- per-gene table transfer (jobs 67-68)
 # scripts/table_transfer.py: REINFORCE's per-gene scores trained on the source splits (set B),

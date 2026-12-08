@@ -32,6 +32,8 @@
 #   ./submit.sh posterpdf            # compile poster/poster.tex + preview png (cheap)
 #   ./submit.sh heldout              # held-out prediction error of every saved set + cosine panels (jobs 77-79, CPU)
 #   ./submit.sh heldout_report       # redo only the tests/tables from the saved rows
+#   ./submit.sh ccosobj              # optimise on centred-cosine MRR (sets B, C), then score on centred cosine (job 80)
+#   ./submit.sh ccosobj_score        # redo only the scoring/report of that experiment
 #   ./submit.sh poster               # posterfigs, then posterpdf
 #   ./submit.sh repr                 # the whole representation-anatomy chain: probe -> pred -> sel -> {curve, calib, gram} -> figs
 #   ./submit.sh reprprobe            # why the unseen-gene predictor fails: class ceiling / GO ordering / geometry
@@ -84,7 +86,7 @@ EOF
 # RL-acquisition knobs: write ONLY the ones set here, so env/common.sh stays the
 # single source of their defaults (an empty export would override a default).
 for v in PJ_REPR_KNN PJ_RLA_DATASETS PJ_RLA_SPLITS PJ_RLA_METHODS PJ_RLA_SEEDS PJ_RLA_PER_TASK PJ_RLA_MAXPAR \
-         PJ_RLA_SMOKE PJ_RLA_FORCE PJ_RLA_PPO_ITERS PJ_RLA_PPO_UNIV PJ_RLA_PPO_GROUP \
+         PJ_RLA_SMOKE PJ_RLA_FORCE PJ_RLA_CCOS PJ_RLA_DEPLOY_SPLITS PJ_RLA_PPO_ITERS PJ_RLA_PPO_UNIV PJ_RLA_PPO_GROUP \
          PJ_RLA_PPO_EPOCHS PJ_RLA_PPO_LR PJ_RLA_PPO_ENT PJ_RLA_NVAL PJ_RLA_VAL_EVERY \
          PJ_RLA_PG_ITERS PJ_RLA_CRITIC_UNIV PJ_RLA_CRITIC_EPOCHS \
          PJ_REL_METHODS PJ_REL_SEEDS PJ_REL_PER_TASK PJ_REL_MAXPAR PJ_REL_NEVAL PJ_REL_SMOKE PJ_REL_FORCE \
@@ -504,6 +506,39 @@ if [ "$STAGE" = "genfigs" ]; then
 fi
 
 # Held-out prediction error of every saved chosen set (scripts/heldout_error.py; GAPS.md 2026-12-03).
+if [ "$STAGE" = "ccosobj" ] || [ "$STAGE" = "ccosobj_score" ]; then
+  # Centred-cosine objective (GAPS.md pre-registration 2026-12-07): the per-split optimisers of
+  # the set-B/C comparison re-run with every reward ranking by centred cosine (PJ_RLA_CCOS=1,
+  # results to artifacts/rl_acquire_ccos/), then scored on centred cosine (job 80, CPU).
+  # The grid is fixed here so the env file records it; ccosobj_score redoes only the scoring.
+  # 24 runs per task (1 thread each): 900 runs = 38 array tasks, under qos_cpu's 50-job limit.
+  cat >> "$ENVFILE" <<EOV
+export PJ_RLA_CCOS='1'
+export PJ_RLA_METHODS='pg_tab sa sa_cold sa_hot greedy_swap'
+export PJ_RLA_SPLITS='1804 1904 2004 2104 2204 2304 2404 2504 2604 2704 2804 2904 3004 3104 3204 3304 3404 3504 3604 3704 3804 3904 4004 4104 4204 4304 4404 4504 4604 4704'
+export PJ_RLA_SEEDS='0 1 2'
+export PJ_RLA_PER_TASK='24'
+EOV
+  if [ "$STAGE" = "ccosobj" ]; then
+    read -r NT MAXPAR < <(rla_grid train)
+    ID[ccostrain]=$(sub "$J/42_rl_train.sbatch" "--array=0-$((NT - 1))%${MAXPAR}")
+    PJ_CCOS_AFTER_B="${ID[ccostrain]}"; PJ_CCOS_AFTER_C="${ID[ccostrain]}"
+    printf '  %-10s %s\n' ccostrain "${ID[ccostrain]} (${NT} tasks)"
+  fi
+  # Sets B and C are scored and drawn separately, so set B (primary) is ready first. Each score
+  # job waits for its set's runs to be visible on NFS. PJ_CCOS_AFTER_{B,C}: dependency job ids
+  # (colon-separated, array tasks as <id>_<task>) for ccosobj_score on a running training array.
+  for t in B C; do
+    dv="PJ_CCOS_AFTER_$t"; dep=()
+    [ -n "${!dv:-}" ] && dep=("--dependency=afterany:${!dv}")
+    ID[ccosscore$t]=$(sbatch --parsable ${dep[@]+"${dep[@]}"} "$J/80_ccos_score.sbatch" "$ENVFILE" "PJ_CCOS_SET=$t")
+    echo "+ sbatch --parsable ${dep[*]:-} $J/80_ccos_score.sbatch $ENVFILE PJ_CCOS_SET=$t" >&2
+    ID[ccosfigs$t]=$(sbatch --parsable "--dependency=afterok:${ID[ccosscore$t]}" "$J/81_ccos_figs.sbatch" "$ENVFILE" "PJ_CCOS_SET=$t")
+    echo "+ sbatch --parsable --dependency=afterok:${ID[ccosscore$t]} $J/81_ccos_figs.sbatch $ENVFILE PJ_CCOS_SET=$t" >&2
+    printf '  %-10s %s\n' "score $t" "${ID[ccosscore$t]}" "figs $t" "${ID[ccosfigs$t]}"
+  done
+fi
+
 if [ "$STAGE" = "heldout" ]; then
   ID[hescore]=$(sub "$J/77_he_score.sbatch")
   ID[hereport]=$(sub "$J/78_he_report.sbatch" "--dependency=afterok:${ID[hescore]}")

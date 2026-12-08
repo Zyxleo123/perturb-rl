@@ -2027,6 +2027,44 @@ reference minus greedy, pooled over 15 splits:
 
 Figures: `poster_fig2_{qcos,cos}`, `poster_fig5_{qcos,cos}` (job 79, `./submit.sh heldout_figs`).
 
+#### Pre-registration: optimise the centred objective, then score on centred cosine (written 2026-12-07, before any of it runs)
+
+The 2026-12-03 sets were all chosen to maximise MRR ranked by **raw** cosine, then scored on
+centred cosine. On RPE1 the raw similarity is dominated by the shared component (mean
+predictor raw cosine 0.601), so the reward may simply not see the part centred cosine scores.
+This is a new optimisation target, not a re-scoring: every method gets the same new reward.
+
+**Change.** Every reward and report ranks by cos(q − μ, p − μ) instead of cos(q, p)
+(`rl_acquire.py`, `PJ_RLA_CCOS=1`). μ is the same vector as the centred-cosine metric's: the
+mean signature of the split's non-held-out genes (candidates ∪ aux), one per split. Because
+the GO-kNN prediction is a convex combination, p − μ = Σ w_c (Y_c − μ), so the code shifts Y
+and Q by −μ and nothing else changes. The predictor, budget, splits, seeds, schedules and
+iteration counts are those of the set-B/C runs (`pg_tab`, `sa`, `sa_cold`, `sa_hot`,
+`greedy_swap`, which also yields `greedy_from_swap`). Sets B and C, both lines, 3 seeds:
+900 runs. Results go to `artifacts/rl_acquire_ccos/`; no raw-objective file is touched.
+
+**Gates (job 80, exit 1 on failure).** G1: each new set's held-out centred MRR, recomputed
+from the raw cache by an independent path, equals the run's own record (|Δ| ≤ 1e-9). G2: the
+raw-objective sets' MRR reproduces `opt/summary_s*.json`. G3: every centred cosine also in
+`rows2_<set>.jsonl` (the raw sets, the 100 random sets) is reproduced exactly.
+
+**Claims.** Same bar as E1/E2: split-level paired difference (seeds averaged first),
+two-sided p < 0.05 **and** ≥ 12/15 splits, per line. Set B primary, set C replicates.
+- **E1c:** `pg_tab` beats the annealing oracle (best of 3 schedules per split, picked on
+  centred cosine), both trained on the centred objective, on centred cosine.
+- **E2c:** `pg_tab` beats `greedy_from_swap`, both trained on the centred objective, on
+  centred cosine.
+
+**Also reported:** the same comparisons on held-out centred MRR (the objective itself);
+centred-objective minus raw-objective for `pg_tab`, greedy and the annealing oracle on
+centred cosine (does the reward change move the metric?); centred-objective `pg_tab` against
+the raw-objective greedy and annealing.
+
+**If E1c/E2c fail on RPE1**, the RPE1 centred-cosine deficit is not a reward mismatch, and the
+poster keeps the 2026-12-03 wording. No further objective is tried to rescue it.
+
+`./submit.sh ccosobj` (training array + job 80); `./submit.sh ccosobj_score` redoes the scoring.
+
 
 ---
 
