@@ -1,0 +1,19 @@
+% Zero-shot transfer: trained on sub-problems re-split from the other line's whole screen
+% (437 candidates, budget 100), then one roll-out per target split, no reward evaluation there.
+\documentclass[border=4pt]{standalone}
+\input{diagram_style}
+\begin{document}
+\begin{tikzpicture}
+  \begin{scope}
+    \foreach \i in {0,...,5}{\draw[ink!60,line width=0.8pt,fill=white] (\i*0.18,-\i*0.18) rectangle ++(2.6,1.7);}
+    \node[font=\large,align=center] at (2.2,-0.05) {RPE1\\sub-problems};
+  \end{scope}
+  \node[rl,text width=2.4cm] (pol) at (6.6,0) {policy $\pi_\theta$};
+  \draw[rarr] (4.05,0) -- node[above,font=\large,text=accent]{PPO} (pol);
+  \begin{scope}[shift={(10.2,0)}]
+    \foreach \i in {0,...,5}{\draw[ink!60,line width=0.8pt,fill=white] (\i*0.18,-\i*0.18) rectangle ++(2.6,1.7);}
+    \node[font=\large,align=center] at (2.2,-0.05) {K562\\splits};
+  \end{scope}
+  \draw[arr] (pol) -- node[above,font=\large]{deploy} (10.1,0);
+\end{tikzpicture}
+\end{document}

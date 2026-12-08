@@ -1,0 +1,16 @@
+% The same score on two gene sets: training genes -> reward (learning); held-out -> reported.
+\documentclass[border=4pt]{standalone}
+\input{diagram_style}
+\begin{document}
+\begin{tikzpicture}
+  \node[box,text width=3.6cm] (S) at (0,0) {final set $S$};
+  \node[box,draw=accblue,line width=1.4pt,text width=4.6cm] (tr) at (6.2,1.3) {MRR on \textcolor{accblue}{training} genes};
+  \node[box,draw=held,line width=1.4pt,text width=4.6cm] (ho) at (6.2,-1.3) {MRR on \textcolor{held}{held-out} genes};
+  \node[box,text width=2.6cm,right=1.0cm of tr] (r) {reward};
+  \node[box,text width=2.6cm,right=1.0cm of ho] (rep) {reported};
+  \draw[arr] (S.east) -- (tr.west);
+  \draw[arr] (S.east) -- (ho.west);
+  \draw[arr] (tr) -- (r);
+  \draw[arr] (ho) -- (rep);
+\end{tikzpicture}
+\end{document}

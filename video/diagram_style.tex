@@ -1,0 +1,32 @@
+% Shared look of the video diagrams: the poster's type (newtx) and its three colours only --
+% red = RL / its update, blue = training genes, grey = held-out genes; plain white boxes.
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{tikz,xcolor}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\definecolor{accent}{HTML}{B2182B}
+\definecolor{accblue}{HTML}{2166AC}
+\definecolor{ink}{HTML}{111111}
+\definecolor{held}{HTML}{6E6E6E}
+\tikzset{
+  box/.style={draw=ink!60,line width=1pt,rounded corners=3pt,align=center,fill=white,
+              inner sep=6pt,font=\large,minimum height=1.6cm},
+  rl/.style={box,draw=accent,line width=1.6pt},
+  arr/.style={-{Stealth[length=8pt,width=7pt]},line width=1.4pt,color=ink!60},
+  rarr/.style={arr,color=accent},
+}
+% one effect cell: random value in [-1,1] -> red (up) / blue (down)
+\newcommand{\cell}[3]{%
+  \pgfmathsetmacro{\v}{rand}\pgfmathtruncatemacro{\p}{abs(\v)*85}\pgfmathtruncatemacro{\pos}{\v>0}%
+  \ifnum\pos=1 \fill[accent!\p!white] (#1,#2) rectangle ++(#3,#3);%
+  \else \fill[accblue!\p!white] (#1,#2) rectangle ++(#3,#3);\fi}
+% an effect strip: x, y, last index, cell size, seed
+\newcommand{\strip}[5]{%
+  \pgfmathsetseed{#5}%
+  \foreach \k in {0,...,#3}{\cell{#1+\k*#4}{#2}{#4}}%
+  \draw[ink!45,line width=0.3pt] (#1,#2) rectangle ++({(#3+1)*#4},#4);}
+% an unknown effect strip: x, y, last index, cell size
+\newcommand{\unknown}[4]{%
+  \fill[ink!10] (#1,#2) rectangle ++({(#3+1)*#4},#4);
+  \draw[ink!45,line width=0.3pt] (#1,#2) rectangle ++({(#3+1)*#4},#4);
+  \node[font=\small,ink!55] at ({#1+(#3+1)*#4/2},{#2+#4/2}) {?};}

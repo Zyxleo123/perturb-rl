@@ -1,0 +1,18 @@
+% Reciprocal rank of g: rank g's own prediction among all predictions by cosine to g's measured
+% effect; MRR = mean over genes.
+\documentclass[border=4pt]{standalone}
+\input{diagram_style}
+\begin{document}
+\begin{tikzpicture}
+  \def\s{0.36}
+  \node[font=\large,left] at (-0.1,0.18) {$g$ measured};
+  \strip{0}{0}{11}{\s}{7}
+  \foreach \n/\lab/\cs/\sd in {1/$a$/0.61/21, 2/$g$/0.58/8, 3/$b$/0.40/23, 4/$c$/0.22/24}{
+    \node[font=\large,left] at (-0.1,{0.18-0.7*\n-0.3}) {\lab\ predicted};
+    \strip{0}{-0.7*\n-0.3}{11}{\s}{\sd}
+    \node[font=\large,anchor=west] at (4.55,{0.18-0.7*\n-0.3}) {${\cs}$};}
+  \node[font=\large,anchor=west,ink!70] at (4.4,0.18) {cosine};
+  \draw[accent,line width=1.6pt,rounded corners=3pt] (-2.75,-1.82) rectangle (5.6,-1.18);
+  \node[font=\Large\bfseries,accent,anchor=west] at (5.9,-1.5) {rank 2 $\to$ 1/2};
+\end{tikzpicture}
+\end{document}

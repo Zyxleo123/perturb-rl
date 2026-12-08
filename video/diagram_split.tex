@@ -1,0 +1,17 @@
+% The gene split (rl_acquire.split_of): K562 182 held-out / 437 candidates / 473 training of 1,092.
+\documentclass[border=4pt]{standalone}
+\input{diagram_style}
+\begin{document}
+\begin{tikzpicture}
+  \def\W{14}
+  \fill[held]       (0,0) rectangle ({\W*182/1092},1.3);
+  \fill[accent!85]  ({\W*182/1092},0) rectangle ({\W*619/1092},1.3);
+  \fill[accblue!80] ({\W*619/1092},0) rectangle (\W,1.3);
+  \node[white,font=\LARGE\bfseries] at ({\W*91/1092},0.65) {182};
+  \node[white,font=\LARGE\bfseries] at ({\W*400/1092},0.65) {437};
+  \node[white,font=\LARGE\bfseries] at ({\W*855/1092},0.65) {473};
+  \node[font=\Large,below,text=held] at ({\W*91/1092},-0.1) {held-out};
+  \node[font=\Large,below,text=accent] at ({\W*400/1092},-0.1) {candidates};
+  \node[font=\Large,below,text=accblue] at ({\W*855/1092},-0.1) {training};
+\end{tikzpicture}
+\end{document}

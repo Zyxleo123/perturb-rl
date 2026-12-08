@@ -1,0 +1,24 @@
+% Transfer policy (train_ppo): per-candidate features -> shared MLP -> softmax -> one pick; features
+% recomputed after each pick; reward after each of 4 rounds of 25; PPO update.
+\documentclass[border=4pt]{standalone}
+\input{diagram_style}
+\begin{document}
+\begin{tikzpicture}
+  \pgfmathsetseed{5}
+  \foreach \r in {0,...,11}{
+    \foreach \c in {0,...,7}{
+      \pgfmathsetmacro{\u}{rnd}\pgfmathtruncatemacro{\p}{\u*70+8}
+      \fill[ink!\p] (\c*0.26,\r*0.26) rectangle ++(0.26,0.26);}}
+  \draw[ink!45,line width=0.3pt] (0,0) rectangle (8*0.26,12*0.26);
+  \node[font=\large,above] at (1.04,3.15) {features};
+  \node[font=\large,rotate=90,above] at (0,1.56) {candidates};
+  \node[box,text width=2.0cm] (mlp) at (4.8,1.56) {MLP};
+  \node[box,text width=2.6cm] (pick) at (8.4,1.56) {pick 1 gene};
+  \node[box,text width=2.4cm] (rw) at (12.2,1.56) {$R$ per round};
+  \draw[arr] (2.35,1.56) -- (mlp);
+  \draw[arr] (mlp) -- (pick);
+  \draw[arr] (pick) -- (rw);
+  \draw[arr] (pick.south) to[out=-90,in=-90,looseness=0.6] node[below,font=\large]{$\times$100} (1.04,-0.1);
+  \draw[rarr] (rw.north) to[out=110,in=70,looseness=0.6] node[above,font=\large,text=accent]{PPO} (mlp.north);
+\end{tikzpicture}
+\end{document}

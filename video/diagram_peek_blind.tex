@@ -1,0 +1,21 @@
+% Two information regimes: peek sees every candidate's effect before choosing; blind sees an
+% effect only once that gene is measured (4 rounds of 25).
+\documentclass[border=4pt]{standalone}
+\input{diagram_style}
+\begin{document}
+\begin{tikzpicture}
+  \def\s{0.3}
+  \begin{scope}
+    \node[font=\Large] at (1.8,0.9) {peek};
+    \foreach \r/\sel in {0/1,1/0,2/0,3/1,4/0,5/0,6/1,7/0}{
+      \strip{0}{-\r*0.55}{11}{\s}{\r*5+3}
+      \ifnum\sel=1 \fill[accent] (-0.35,{-\r*0.55+\s/2}) circle (0.11);\fi}
+  \end{scope}
+  \begin{scope}[shift={(6.2,0)}]
+    \node[font=\Large] at (1.8,0.9) {blind};
+    \foreach \r/\sel in {0/1,1/0,2/0,3/1,4/0,5/0,6/1,7/0}{
+      \ifnum\sel=1 \strip{0}{-\r*0.55}{11}{\s}{\r*5+3}\fill[accent] (-0.35,{-\r*0.55+\s/2}) circle (0.11);
+      \else \unknown{0}{-\r*0.55}{11}{\s}\fi}
+  \end{scope}
+\end{tikzpicture}
+\end{document}

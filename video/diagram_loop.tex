@@ -1,0 +1,20 @@
+% One training episode (peek): choose S, measure it, predict the training genes by GO-kNN from S,
+% reward = MRR on them, update the policy.
+\documentclass[border=4pt]{standalone}
+\input{diagram_style}
+\begin{document}
+\begin{tikzpicture}
+  \node[rl,text width=3.4cm] (pol) at (0,0) {policy $\pi_\theta$};
+  \node[box,text width=3.4cm,right=1.2cm of pol] (S) {choose $S$\\{\normalsize 100 of 437 \textcolor{accent}{candidates}}};
+  \node[box,text width=3.4cm,right=1.2cm of S] (meas) {measure $S$};
+  \node[box,text width=3.4cm,below=1.4cm of meas] (knn) {predict\\\textcolor{accblue}{training} genes};
+  \node[box,text width=3.4cm] (rew) at (S |- knn) {reward $R(S)$};
+  \node[box,text width=3.4cm] (upd) at (pol |- knn) {update $\theta$};
+  \draw[arr] (pol) -- (S);
+  \draw[arr] (S) -- (meas);
+  \draw[arr] (meas) -- (knn);
+  \draw[arr] (knn) -- (rew);
+  \draw[rarr] (rew) -- (upd);
+  \draw[rarr] (upd) -- (pol);
+\end{tikzpicture}
+\end{document}

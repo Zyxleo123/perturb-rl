@@ -1,0 +1,21 @@
+% Per-split policy (train_pg_tab): Plackett-Luce over one logit per candidate, Gumbel top-100
+% sampling, 32 sets per step, REINFORCE with a leave-one-out baseline.
+\documentclass[border=4pt]{standalone}
+\input{diagram_style}
+\begin{document}
+\begin{tikzpicture}
+  \pgfmathsetseed{17}
+  \foreach \k in {0,...,59}{
+    \pgfmathsetmacro{\h}{0.35+2.4*rnd^2.2}
+    \pgfmathtruncatemacro{\top}{\h>1.05}
+    \ifnum\top=1 \fill[accent] (\k*0.09,0) rectangle ++(0.065,\h);
+    \else \fill[ink!35] (\k*0.09,0) rectangle ++(0.065,\h);\fi}
+  \draw[ink!60,line width=0.7pt] (-0.05,0) -- (5.45,0);
+  \node[font=\large,below] at (2.7,-0.1) {logits $\theta$, one per candidate};
+  \node[box,text width=3.2cm] (smp) at (8.4,1.2) {sample 32 sets\\{\normalsize of 100 genes}};
+  \node[box,text width=2.2cm] (rw) at (12.5,1.2) {$R(S)$};
+  \draw[arr] (5.7,1.2) -- (smp);
+  \draw[arr] (smp) -- (rw);
+  \draw[rarr,rounded corners=6pt] (rw.south) -- (12.5,-1.4) -- node[below,font=\large,text=accent]{REINFORCE} (4.6,-1.4) -- (4.6,-0.75);
+\end{tikzpicture}
+\end{document}
